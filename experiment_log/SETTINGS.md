@@ -991,6 +991,35 @@ the retained validation-loss best and latest checkpoints with the same stock
 test protocol. Resume from the latest checkpoint through epoch9999 only if
 the interim codebook accuracy fails to reach the paper's reported 99.8%.
 
+## IBI-AUDIO-STFT-S1 -- New-instrument constraint removal
+
+Authorized 2026-11-29. Test IBP-H1 and IBP-H2 using the validation-loss
+selected stock STFT source checkpoint `cp_epoch7567.pt`. It achieves 100%
+fixed one-to-one on the stock source test. Preflight also requires fixed-map
+accuracy and weighted purity at least .95, with all 12 codes active, on a
+balanced source validation traversal of every note in the selected takes.
+
+Use the source SoundFont and pinned synthesis and log-STFT pipeline to
+generate 100 independent takes per new GM program [0,4,73,78], with stable
+style indices 12..15. Split complete takes per style 80/10/10
+(800/100/100 unique notes per pitch and style). Keep all source pitches.
+Compare zero-shot with three seed-0 pilots: organized + V3 loss, organized +
+reconstruction/commitment, and mixed-instrument + reconstruction/commitment.
+The training batch contains 32 whole-take groups of 12 notes. Mixed groups
+repartition the exact same notes within the step. All arms use unmasked
+log-STFT, no replay, trainable encoder/decoder/BN, per-note style and frozen K12.
+Use AdamW, weight decay .01, constant LR selected by short matched validation
+preflight, 10k updates, validate every 500 steps, and pick each arm's best
+checkpoint by target validation reconstruction. Retain validation-best
+and final. No new-pitch, scratch, or supervised arm in this initial pilot.
+
+Use one source-train Hungarian calibration before fine-tuning, plus current
+calibrations from recording-disjoint source/target train takes. Report fixed
+and current maps, code usage/purity, per-instrument errors, source retention,
+latent readouts and content/style swaps at zero-shot/best/final. Fit swap
+spectral readouts on train recordings and score real references to measure
+their reliability. Select no checkpoints or settings on test labels.
+
 ## IBP-AUDIO-S1 -- InsNotes mel source pretraining
 
 Registered2026-11-06. One scratch seed0 mel-input V3 source run, not an OOD
