@@ -1020,6 +1020,13 @@ latent readouts and content/style swaps at zero-shot/best/final. Fit swap
 spectral readouts on train recordings and score real references to measure
 their reliability. Select no checkpoints or settings on test labels.
 
+Pilot evidence requires lower target reconstruction MSE than zero-shot,
+at least .95 fixed-map accuracy on both source and target, and preserved
+pitch/timbre control on swaps compared with the retained-V3 arm. Inspect
+the cross-factor readouts and the real-reference classifier before interpreting
+swap scores. Positive seed-0 results justify confirmation, not a claim about
+the causal role of V3 pretraining without a matched pretraining control.
+
 ## IBP-AUDIO-S1 -- InsNotes mel source pretraining
 
 Registered2026-11-06. One scratch seed0 mel-input V3 source run, not an OOD
