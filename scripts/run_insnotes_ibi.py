@@ -14,7 +14,7 @@ from sklearn.linear_model import RidgeClassifier
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 import torch
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import DataLoader, Dataset, RandomSampler
 import yaml
 
 from run_insnotes_upstream import sha256_file, write_json
@@ -26,6 +26,21 @@ STEPS = 10_000
 PITCHES = 12
 FRAMES = 32
 BATCH_SIZE = 32
+MATCH_CHECK_STEPS = 10
+
+
+class ReplaySampler(RandomSampler):
+    """Advance the original sampler and workers without rereading old STFT arrays."""
+
+    def __init__(self, dataset, generator, replay_steps):
+        super().__init__(dataset, generator=generator)
+        self.skip_until = replay_steps * BATCH_SIZE
+        self.seen = 0
+
+    def __iter__(self):
+        for index in super().__iter__():
+            self.seen += 1
+            yield index, MATCH_CHECK_STEPS * BATCH_SIZE < self.seen <= self.skip_until
 
 
 class Takes(Dataset):
@@ -56,7 +71,10 @@ class Takes(Dataset):
 
     def __getitem__(self, item):
         if self.train:
-            file_idx, start = item, random.randrange(120)
+            file_idx, skip_input = item if isinstance(item, tuple) else (item, False)
+            start = random.randrange(120)
+            if skip_input:
+                return 0
         else:
             file_idx, group = divmod(item, 10)
             start = group * PITCHES
@@ -64,11 +82,13 @@ class Takes(Dataset):
         notes, pitch = self.notes(path, start)
         return notes, pitch, torch.full((PITCHES,), style)
 
-    def loader(self):
+    def loader(self, replay_steps=0):
+        generator = torch.Generator().manual_seed(SEED)
+        sampler = ReplaySampler(self, generator, replay_steps) if replay_steps else None
         return DataLoader(
-            self, batch_size=BATCH_SIZE, shuffle=self.train,
+            self, batch_size=BATCH_SIZE, shuffle=self.train and sampler is None, sampler=sampler,
             num_workers=4, pin_memory=True, persistent_workers=self.train,
-            generator=torch.Generator().manual_seed(SEED),
+            generator=generator,
         )
 
     def manifest(self):
@@ -220,10 +240,11 @@ def model_from_checkpoint(config, checkpoint):
     return model
 
 
-def fit(model, v3_loss, train_data, arm, lr, steps, callback=None):
+def fit(model, v3_loss, train_data, arm, lr, steps, callback=None, *, start_step=0,
+        expected_digests=None):
     torch.manual_seed(SEED)
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=.01)
-    loader = train_data.loader()
+    loader = train_data.loader(replay_steps=start_step)
     generator = torch.Generator().manual_seed(SEED)
     codebook = {name: tensor.detach().clone() for name, tensor in model.vq.state_dict().items()}
     stream = iter(loader)
@@ -235,11 +256,17 @@ def fit(model, v3_loss, train_data, arm, lr, steps, callback=None):
         if batch is None:
             stream = iter(loader)
             batch = next(stream)
-        x, _, _ = batch
-        if step <= 10:
+        if step <= MATCH_CHECK_STEPS:
+            x, _, _ = batch
             example_digests.append(hashlib.sha256(x.numpy().tobytes()).hexdigest())
+            if expected_digests is not None and example_digests[-1] != expected_digests[step - 1]:
+                raise RuntimeError(f"Training sampler diverges from original preflight at step {step}")
         if arm == "mixed":
-            perm = torch.randperm(x.shape[0] * x.shape[1], generator=generator)
+            perm = torch.randperm(BATCH_SIZE * PITCHES, generator=generator)
+        if step <= start_step:
+            continue
+        x, _, _ = batch
+        if arm == "mixed":
             x = x.flatten(0, 1)[perm].reshape_as(x)
         x = x.cuda(non_blocking=True)
         y, ec, eq, _, commit, es = model(x, freeze_codebook=True)
@@ -249,11 +276,13 @@ def fit(model, v3_loss, train_data, arm, lr, steps, callback=None):
             raise RuntimeError(f"Nonfinite loss at step {step}")
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
-        if step == 1:
+        if step == start_step + 1:
             for branch in (model.encoder, model.decoder):
                 if not any(p.grad is not None and torch.any(p.grad != 0) for p in branch.parameters()):
                     raise RuntimeError("Missing encoder or decoder gradient")
         optimizer.step()
+        if start_step and step == start_step + 1:
+            print(f"IBI_RESUME_UPDATE step={step} loss={float(loss.detach()):.6f}", flush=True)
         losses.append(float(loss.detach()))
         if callback and (step % 500 == 0 or step == steps):
             callback(step, float(np.mean(losses)))
@@ -261,7 +290,7 @@ def fit(model, v3_loss, train_data, arm, lr, steps, callback=None):
             losses.clear()
     if any(not torch.equal(value, model.vq.state_dict()[key]) for key, value in codebook.items()):
         raise RuntimeError("Frozen VQ state changed during fine-tuning")
-    return example_digests
+    return example_digests, optimizer.state_dict()
 
 
 def preflight(config, checkpoint, train_data, domains, output):
@@ -283,7 +312,7 @@ def preflight(config, checkpoint, train_data, domains, output):
         trials.append({"lr": lr, "target_validation_mse": scored["mse"]})
         del model
     lr = min(trials, key=lambda row: row["target_validation_mse"])["lr"]
-    digests = [fit(model_from_checkpoint(config, checkpoint), loss_fn, train_data, arm, lr, 10)
+    digests = [fit(model_from_checkpoint(config, checkpoint), loss_fn, train_data, arm, lr, 10)[0]
                for arm in ARMS]
     if not all(value == digests[0] for value in digests):
         raise RuntimeError("Arms sampled different notes during preflight")
@@ -295,18 +324,43 @@ def preflight(config, checkpoint, train_data, domains, output):
     print(f"IBI_PREFLIGHT_PASS lr={lr} source_validation={source['accuracy']['fixed_source']}", flush=True)
 
 
-def run(arm, config, checkpoint, train_data, domains, output):
+def run(arm, config, checkpoint, train_data, domains, output, parent=None, check_resume=False):
     from model.v3_loss import V3Loss
 
-    probe = json.loads((output.parent / "20261129__VVI-IBI-INSNOTES-STFT-PREFLIGHT" /
+    probe = json.loads((checkpoint.parent.parent / "20261129__VVI-IBI-INSNOTES-STFT-PREFLIGHT" /
                         "preflight.json").read_text())
     fixed = {int(key): value for key, value in probe["fixed_mapping"].items()}
-    model = model_from_checkpoint(config, checkpoint)
+    start_step = STEPS if parent else 0
+    end_step = start_step + STEPS
     best = None
     history = []
+    best_checkpoint = output / "validation_best.pt"
+    if parent:
+        history = json.loads((parent / "validation_history.json").read_text())
+        if [row["step"] for row in history] != list(range(500, start_step + 1, 500)):
+            raise ValueError("Expected the complete 0–10k phase before continuing")
+        parent_best = min(history, key=lambda row: row["target"]["reconstruction_mse"])
+        best = (parent_best["step"], parent_best["target"]["reconstruction_mse"])
+        checkpoint = parent / "final.pt"
+        best_checkpoint = parent / "validation_best.pt"
+        if torch.load(checkpoint, map_location="cpu")["step"] != start_step:
+            raise ValueError("Parent checkpoint step does not match its history")
+        write_json(output / "resume_lineage.json", {
+            "parent_final": str(checkpoint), "parent_final_sha256": sha256_file(checkpoint),
+            "parent_best_step": best[0], "parent_best_target_mse": best[1],
+            "start_step": start_step, "end_step": end_step, "lr": probe["lr"],
+            "optimizer_state": "fresh AdamW; original checkpoint stores model weights and buffers",
+            "sampling": "advance original seed-0 sampler, crop RNG and mixed permutation RNG",
+        })
+    model = model_from_checkpoint(config, checkpoint)
+    if check_resume:
+        fit(model, V3Loss(config["loss_config"]), train_data, arm, probe["lr"], start_step + 1,
+            start_step=start_step, expected_digests=probe["matching_batch_digests"])
+        print("IBI_RESUME_PREFLIGHT_PASS", flush=True)
+        return
 
     def assess(step, train_loss):
-        nonlocal best
+        nonlocal best, best_checkpoint
         result = evaluate(model, domains, "val", fixed=fixed)
         result.update(step=step, train_loss=train_loss)
         history.append(result)
@@ -316,22 +370,30 @@ def run(arm, config, checkpoint, train_data, domains, output):
             path = output / "validation_best.pt"
             torch.save({"model": model.state_dict(), "step": step}, path.with_suffix(".tmp"))
             path.with_suffix(".tmp").replace(path)
+            best_checkpoint = path
         write_json(output / "validation_history.json", history)
         print(f"IBI_VALIDATION step={step} target_mse={target_mse:.6f} "
               f"fixed_target={result['target']['accuracy']['fixed_source']:.6f}", flush=True)
 
-    digests = fit(model, V3Loss(config["loss_config"]), train_data, arm, probe["lr"], STEPS, assess)
-    if digests != probe["matching_batch_digests"]:
-        raise RuntimeError("Training sampler differs from matched preflight")
-    torch.save({"model": model.state_dict(), "step": STEPS}, output / "final.pt")
+    _, optimizer = fit(model, V3Loss(config["loss_config"]), train_data, arm, probe["lr"],
+                       end_step, assess, start_step=start_step,
+                       expected_digests=probe["matching_batch_digests"])
+    final_checkpoint = output / "final.pt"
+    final_temp = final_checkpoint.with_suffix(".tmp")
+    torch.save({"model": model.state_dict(), "step": end_step, "optimizer": optimizer}, final_temp)
+    final_temp.replace(final_checkpoint)
     results = {}
-    for role, step in (("final", STEPS), ("validation_best", best[0])):
-        model.load_state_dict(torch.load(output / f"{role}.pt", map_location="cpu")["model"], strict=True)
+    for role, step, path in (("final", end_step, final_checkpoint), ("validation_best", best[0], best_checkpoint)):
+        saved = torch.load(path, map_location="cpu")
+        if saved["step"] != step:
+            raise RuntimeError(f"Checkpoint {path} disagrees with selected validation step {step}")
+        model.load_state_dict(saved["model"], strict=True)
+        del saved
         folder = output / role
         folder.mkdir()
         results[role] = {"step": step, **evaluate(model, domains, "test", fixed=fixed, detailed_dir=folder)}
     write_json(output / "test_results.json", results)
-    print(f"IBI_COMPLETE arm={arm} best_step={best[0]} final_step={STEPS}", flush=True)
+    print(f"IBI_COMPLETE arm={arm} best_step={best[0]} final_step={end_step}", flush=True)
 
 
 def main():
@@ -341,7 +403,11 @@ def main():
     parser.add_argument("arm", choices=("preflight", *ARMS))
     for arg in ("checkpoint", "source", "target", "output"):
         parser.add_argument(arg, type=Path)
+    parser.add_argument("--resume-from", type=Path)
+    parser.add_argument("--check-resume", action="store_true")
     args = parser.parse_args()
+    if (args.check_resume and args.resume_from is None) or (args.arm == "preflight" and args.resume_from):
+        parser.error("Resume checks require a parent fine-tuning run")
     args.output.mkdir()
     sys.path.insert(0, str(Path.cwd()))
     config = yaml.safe_load(Path("cfg_v3_insnotes.yaml").read_text())
@@ -358,7 +424,7 @@ def main():
                    "val": Takes(args.target, "val", target_styles, limit=10),
                    "test": Takes(args.target, "test", target_styles, limit=10)},
     }
-    write_json(args.output / "protocol.json", {
+    protocol = {
         "seed": SEED, "steps": STEPS, "arm": args.arm, "source_checkpoint": str(args.checkpoint),
         "source_checkpoint_sha256": sha256_file(args.checkpoint),
         "dataset_manifests": {name: sha256_file(root / "manifest.json") for name, root in
@@ -366,11 +432,18 @@ def main():
         "train_takes": train_data.manifest(),
         "eval_takes": {name: {split: sets[split].manifest() for split in sets}
                        for name, sets in domains.items()},
-    })
+    }
+    if args.resume_from:
+        parent_protocol = json.loads((args.resume_from / "protocol.json").read_text())
+        if parent_protocol != protocol:
+            raise ValueError("Continuation must match the original run protocol")
+        protocol["steps"] += STEPS
+    write_json(args.output / "protocol.json", protocol)
     if args.arm == "preflight":
         preflight(config, args.checkpoint, train_data, domains, args.output)
     else:
-        run(args.arm, config, args.checkpoint, train_data, domains, args.output)
+        run(args.arm, config, args.checkpoint, train_data, domains, args.output,
+            args.resume_from, args.check_resume)
 
 
 if __name__ == "__main__":

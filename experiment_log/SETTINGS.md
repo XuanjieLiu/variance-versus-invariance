@@ -1027,6 +1027,27 @@ the cross-factor readouts and the real-reference classifier before interpreting
 swap scores. Positive seed-0 results justify confirmation, not a claim about
 the causal role of V3 pretraining without a matched pretraining control.
 
+### IBI-AUDIO-STFT-S1-R1 -- Extend the matched pilot to 20k updates
+
+Authorized 2026-12-01. Continue all three arms from their own step-10k
+`final.pt` through cumulative step 20k. Inherit model weights, BN and frozen
+K12 buffers. The original final checkpoints store no AdamW moments, so use
+the same fresh AdamW reset in every arm with the original constant LR1e-4
+and weight decay .01. Replay the seed-0 sampler and crop draws (and the
+mixed arm's permutation draws) across the old steps without training on
+them. Confirm original first-batch hashes and check the resumed CUDA update.
+Keep data, losses, grouping, trainable parameters and test protocol fixed.
+Preserve originals in their parent directories. Save final with optimizer
+state and inherit the prior best validation result; any new minimum uses
+the same target validation MSE. Evaluate all final and selected stages.
+
+Continue validation every 500 updates with absolute step numbers. Compare
+0–20k training/reconstruction and fixed-map pitch trajectories, with the
+reset at 10k marked. Compare best and final test results, source retention
+and swap readouts to the fixed 10k endpoints. Apply the original IBI gate
+and use the late validation trajectory to assess whether loss is still
+decreasing.
+
 ## IBP-AUDIO-S1 -- InsNotes mel source pretraining
 
 Registered2026-11-06. One scratch seed0 mel-input V3 source run, not an OOD

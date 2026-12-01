@@ -24,6 +24,10 @@ if [[ "$VVI_INSNOTES_IBI_MODE" == prep ]]; then
     srun --ntasks=1 "$py" "$repo/scripts/prepare_insnotes_ibi.py" "$data" "$capsule/dataset_manifest.json"
 else
     test -s "$data/manifest.json"
+    args=()
+    if [[ -n "${VVI_INSNOTES_IBI_PARENT:-}" ]]; then
+        args+=(--resume-from "$repo/logs/$VVI_INSNOTES_IBI_PARENT")
+    fi
     srun --ntasks=1 "$py" "$repo/scripts/run_insnotes_ibi.py" "$VVI_INSNOTES_IBI_MODE" \
-        "$source_run/cp_epoch7567.pt" "$repo/../data/InsNotesUpstreamSTFTV1" "$data" "$run"
+        "$source_run/cp_epoch7567.pt" "$repo/../data/InsNotesUpstreamSTFTV1" "$data" "$run" "${args[@]}"
 fi
