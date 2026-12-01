@@ -22,6 +22,8 @@ git diff --exit-code
 cmp "$capsule/dataset_manifest.json" "$repo/../data/InsNotesUpstreamSTFTV1/manifest.json"
 if [[ "$VVI_INSNOTES_IBI_MODE" == prep ]]; then
     srun --ntasks=1 "$py" "$repo/scripts/prepare_insnotes_ibi.py" "$data" "$capsule/dataset_manifest.json"
+elif [[ "$VVI_INSNOTES_IBI_MODE" == report ]]; then
+    srun --ntasks=1 "$py" "$repo/scripts/plot_insnotes_ibi_continuation.py" "$run"
 else
     test -s "$data/manifest.json"
     args=()

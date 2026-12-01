@@ -92,7 +92,7 @@ class Takes(Dataset):
         )
 
     def manifest(self):
-        return {style: [path.name for path in paths] for style, paths in self.by_style.items()}
+        return {str(style): [path.name for path in paths] for style, paths in self.by_style.items()}
 
 
 def readouts(fit_x, score_x, fit_labels, score_labels):
@@ -436,7 +436,9 @@ def main():
     if args.resume_from:
         parent_protocol = json.loads((args.resume_from / "protocol.json").read_text())
         if parent_protocol != protocol:
-            raise ValueError("Continuation must match the original run protocol")
+            differences = sorted(key for key in protocol.keys() | parent_protocol.keys()
+                                 if protocol.get(key) != parent_protocol.get(key))
+            raise ValueError(f"Continuation differs from original run in: {', '.join(differences)}")
         protocol["steps"] += STEPS
     write_json(args.output / "protocol.json", protocol)
     if args.arm == "preflight":
