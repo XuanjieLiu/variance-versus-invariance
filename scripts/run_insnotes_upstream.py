@@ -9,6 +9,7 @@ import math
 import os
 from pathlib import Path
 import random
+import shutil
 import sys
 import time
 
@@ -109,7 +110,81 @@ def smoke(run, data):
     print(f"UPSTREAM_SMOKE_PASS peak_reserved_GiB={peak_gib:.2f}", flush=True)
 
 
-def train(run, data, segment_seconds):
+def validation_history(progress):
+    with progress.open(newline="") as stream:
+        return {int(row["file_epoch"]): float(row["validation_total_loss"])
+                for row in csv.DictReader(stream)}
+
+
+def append_validation(progress, epoch, loss):
+    temp = progress.with_suffix(".tmp")
+    row = f"{epoch},{(epoch + 1) * STEPS_PER_EPOCH},{loss}\r\n".encode()
+    temp.write_bytes(progress.read_bytes() + row)
+    temp.replace(progress)
+
+
+def stage_interrupted_run(run, parent, trainer, resume_path, progress):
+    import numpy as np
+    import torch
+
+    if run.resolve().parent != parent.resolve().parent or run.resolve() == parent.resolve():
+        raise ValueError("Continuation must use its own sibling run directory")
+    source_progress = parent / progress.name
+    history = validation_history(source_progress)
+    epoch = next(reversed(history))
+    if list(history) != list(range(epoch + 1)) or epoch + 1 >= trainer.config["epochs"]:
+        raise RuntimeError("Parent history does not describe an interrupted stock run")
+    if progress.is_file() and progress.read_bytes() != source_progress.read_bytes():
+        raise RuntimeError("Continuation has advanced but its saved resume state is missing")
+    retained = {int(path.stem.removeprefix("cp_epoch")) for path in parent.glob("cp_epoch*.pt")}
+    if (len(retained) != trainer.config["save_top_k"] + 1 or not retained.issubset(history)
+            or {epoch, min(history, key=history.get)} - retained):
+        raise RuntimeError("Parent retained checkpoints do not match its validation history")
+    checkpoint = parent / f"cp_epoch{epoch}.pt"
+    saved = torch.load(checkpoint, map_location="cpu")
+    if saved["epoch"] != epoch:
+        raise RuntimeError("Latest parent checkpoint has the wrong epoch")
+
+    boundary = torch.load(parent / resume_path.name, map_location="cpu")
+    scheduler = boundary["scheduler"]
+    if scheduler["last_epoch"] != boundary["epoch"] or boundary["epoch"] > epoch:
+        raise RuntimeError("Parent scheduler state does not match its Slurm boundary")
+    lrs = [group["lr"] for group in saved["optimizer"]["param_groups"]]
+    expected = [base * schedule(epoch) for base, schedule in
+                zip(scheduler["base_lrs"], trainer.scheduler.lr_lambdas)]
+    if lrs != expected:
+        raise RuntimeError("Parent optimizer LR does not match the stock schedule")
+    scheduler.update(last_epoch=epoch, _last_lr=lrs,
+                     _step_count=scheduler["_step_count"] + epoch - boundary["epoch"])
+
+    for file in [source_progress, *(parent / f"cp_epoch{key}.pt" for key in sorted(retained))]:
+        copied = run / file.name
+        temp = copied.with_suffix(".tmp")
+        shutil.copyfile(file, temp)
+        temp.replace(copied)
+    write_json(run / "resume_lineage.json", {
+        "parent_run": str(parent), "parent_checkpoint_sha256": sha256_file(checkpoint),
+        "last_parent_file_epoch": epoch, "next_file_epoch": epoch + 1,
+        "optimizer_lr": lrs, "scaler_state_from_file_epoch": boundary["epoch"],
+        "rng": "fresh unseeded streams, as in stock configuration",
+    })
+    # Use the current unseeded process RNG, rather than repeating draws from
+    # before the interruption. The latest stock checkpoint has no RNG state.
+    state = {
+        "epoch": epoch, "validation_loss": history[epoch],
+        "performance_history": {key: val for key, val in history.items() if key in retained},
+        "scheduler": scheduler, "scaler": boundary["scaler"],
+        "python_rng": random.getstate(), "numpy_rng": np.random.get_state(),
+        "torch_rng": torch.get_rng_state(), "cuda_rng": torch.cuda.get_rng_state_all(),
+    }
+    temp = resume_path.with_suffix(".tmp")
+    torch.save(state, temp)
+    temp.replace(resume_path)
+    print(f"UPSTREAM_INTERRUPTED_RESUME file_epoch={epoch} scaler_file_epoch={boundary['epoch']} lr={lrs}",
+          flush=True)
+
+
+def train(run, data, segment_seconds, recover_from=None):
     import numpy as np
     import torch
     from trainer import Trainer
@@ -125,25 +200,50 @@ def train(run, data, segment_seconds):
     class SegmentBoundary(Exception):
         pass
 
+    def save_resume_state(trainer, epoch, val_loss):
+        state = {"epoch": epoch, "validation_loss": val_loss,
+                 "performance_history": trainer.performance_history,
+                 "scheduler": trainer.scheduler.state_dict(), "scaler": trainer.scaler.state_dict(),
+                 "python_rng": random.getstate(), "numpy_rng": np.random.get_state(),
+                 "torch_rng": torch.get_rng_state(), "cuda_rng": torch.cuda.get_rng_state_all()}
+        temp = resume_path.with_suffix(".tmp")
+        torch.save(state, temp)
+        temp.replace(resume_path)
+
     class StockTrainer(Trainer):
         def _save_checkpoint(self, epoch, val_loss):
             if not math.isfinite(val_loss):
                 raise RuntimeError(f"Nonfinite upstream validation loss at epoch {epoch}")
-            super()._save_checkpoint(epoch, val_loss)
-            initial = not progress.exists()
-            with progress.open("a", newline="") as stream:
-                writer = csv.writer(stream)
-                if initial:
-                    writer.writerow(("file_epoch", "cumulative_updates", "validation_total_loss"))
-                writer.writerow((epoch, (epoch + 1) * STEPS_PER_EPOCH, val_loss))
+            if recover_from is None:
+                super()._save_checkpoint(epoch, val_loss)
+                initial = not progress.exists()
+                with progress.open("a", newline="") as stream:
+                    writer = csv.writer(stream)
+                    if initial:
+                        writer.writerow(("file_epoch", "cumulative_updates", "validation_total_loss"))
+                    writer.writerow((epoch, (epoch + 1) * STEPS_PER_EPOCH, val_loss))
+            else:
+                # Commit a complete epoch before pruning the preceding state.
+                # The retained set and payload match the stock trainer's policy.
+                retained = self.performance_history.copy()
+                if len(retained) > self.config["save_top_k"]:
+                    del retained[max(retained, key=retained.get)]
+                retained[epoch] = val_loss
+                path = run / f"cp_epoch{epoch}.pt"
+                temp = path.with_suffix(".tmp")
+                torch.save({"epoch": epoch, "model": self.model.state_dict(),
+                            "optimizer": self.optimizer.state_dict()}, temp)
+                temp.replace(path)
+                obsolete = self.performance_history.keys() - retained.keys()
+                self.performance_history = retained
+                save_resume_state(self, epoch, val_loss)
+                append_validation(progress, epoch, val_loss)
+                for old_epoch in obsolete:
+                    (run / f"cp_epoch{old_epoch}.pt").unlink()
+                print(f"UPSTREAM_EPOCH_COMMITTED file_epoch={epoch} val_loss={val_loss:.8f}", flush=True)
             if epoch + 1 < budget and time.monotonic() - started >= segment_seconds:
-                state = {"epoch": epoch, "performance_history": self.performance_history,
-                         "scheduler": self.scheduler.state_dict(), "scaler": self.scaler.state_dict(),
-                         "python_rng": random.getstate(), "numpy_rng": np.random.get_state(),
-                         "torch_rng": torch.get_rng_state(), "cuda_rng": torch.cuda.get_rng_state_all()}
-                temp = resume_path.with_suffix(".tmp")
-                torch.save(state, temp)
-                temp.replace(resume_path)
+                if recover_from is None:
+                    save_resume_state(self, epoch, val_loss)
                 raise SegmentBoundary
 
     trainer = StockTrainer(copy.deepcopy(original))
@@ -151,19 +251,32 @@ def train(run, data, segment_seconds):
     trainer.build_model()
     if len(trainer.train_loader) != STEPS_PER_EPOCH:
         raise RuntimeError("Upstream data loader does not have 30 steps per epoch")
+    if recover_from is not None and not resume_path.is_file():
+        stage_interrupted_run(run, recover_from, trainer, resume_path, progress)
     if resume_path.is_file():
         resume = torch.load(resume_path, map_location="cpu")
-        with progress.open(newline="") as stream:
-            latest = list(csv.DictReader(stream))[-1]
-        if int(latest["file_epoch"]) != resume["epoch"]:
+        epoch = resume["epoch"]
+        latest = next(reversed(validation_history(progress)))
+        if recover_from is not None and latest == epoch - 1:
+            # Recover a completed state written immediately before the CSV entry.
+            append_validation(progress, epoch, resume["validation_loss"])
+        elif latest != epoch:
             raise RuntimeError("Loss history advanced past the last complete Slurm resume boundary")
-        saved = torch.load(run / f"cp_epoch{resume['epoch']}.pt", map_location="cpu")
+        saved = torch.load(run / f"cp_epoch{epoch}.pt", map_location="cpu")
+        if saved["epoch"] != epoch:
+            raise RuntimeError("Checkpoint epoch differs from the saved resume state")
         trainer.model.load_state_dict(saved["model"])
         trainer.optimizer.load_state_dict(saved["optimizer"])
+        del saved
         trainer.scheduler.load_state_dict(resume["scheduler"])
         trainer.scaler.load_state_dict(resume["scaler"])
         trainer.performance_history = resume["performance_history"]
-        trainer.start_epoch = resume["epoch"] + 1
+        if recover_from is not None:
+            for path in run.glob("cp_epoch*.pt"):
+                file_epoch = int(path.stem.removeprefix("cp_epoch"))
+                if file_epoch <= epoch and file_epoch not in trainer.performance_history:
+                    path.unlink()
+        trainer.start_epoch = epoch + 1
         # Upstream saves before taking its once-per-epoch scheduler step.
         trainer.scheduler.step()
         trainer.config["epochs"] = budget - trainer.start_epoch
@@ -268,6 +381,7 @@ def main():
         item.add_argument("data", type=Path)
         if command == "train":
             item.add_argument("--segment-seconds", type=int, default=20 * 3600)
+            item.add_argument("--recover-from", type=Path)
         if command == "evaluate":
             item.add_argument("--interim", action="store_true")
     item = sub.add_parser("audit")
@@ -281,7 +395,7 @@ def main():
         # Use pinned upstream modules from the isolated working directory.
         sys.path.insert(0, str(Path.cwd()))
         if args.command == "train":
-            raise SystemExit(train(args.run, args.data, args.segment_seconds))
+            raise SystemExit(train(args.run, args.data, args.segment_seconds, args.recover_from))
         if args.command == "smoke":
             smoke(args.run, args.data)
         else:

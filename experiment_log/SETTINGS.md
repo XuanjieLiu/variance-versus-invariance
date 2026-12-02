@@ -991,6 +991,28 @@ the retained validation-loss best and latest checkpoints with the same stock
 test protocol. Resume from the latest checkpoint through epoch9999 only if
 the interim codebook accuracy fails to reach the paper's reported 99.8%.
 
+### INSNOTES-UPSTREAM-STFT-S1-R1 -- Complete the original 10k epoch budget
+
+Authorized 2026-12-02. Continue from original file epoch7570 through
+epoch9999, adding 2,429 epochs and 72,870 training batches. Keep the pinned
+upstream architecture, losses, dataset, loader, checkpoint selection and LR
+schedule. Restore model, including BN/VQ, and AdamW from epoch7570. Recover
+the scheduler's position from the absolute epoch and verify the saved LR
+against the stock schedule (.00002). Use the last available GradScaler
+state from file epoch5805. Epoch7570 stores no RNG state. The first
+continuation starts fresh unseeded RNG, matching the stock seed setting.
+Save the full resume state at every completed epoch and requeue after
+14 hours at an epoch boundary.
+
+Continue in a separate directory with the parent validation history and
+copies of the stock retained checkpoints. Preserve the original source run
+and a separate read-only IBI anchor at `logs/insnotes_ibi_source_anchor/cp_epoch7567.pt`,
+SHA-256 `c2871928db426379f3c651f10bd87d34b173ef999ca51e98c22f0bf5bf7a534f`.
+At 10k epochs, evaluate validation-loss best and final on the same seed-0
+stock test protocol, including native codebook accuracy and Hungarian
+one-to-one against the existing 7,568-epoch IBI source result. This run
+extends source pretraining.
+
 ## IBI-AUDIO-STFT-S1 -- New-instrument constraint removal
 
 Authorized 2026-11-29. Test IBP-H1 and IBP-H2 using the validation-loss

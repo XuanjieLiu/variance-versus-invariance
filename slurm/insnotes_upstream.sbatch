@@ -14,7 +14,9 @@ while (( $# )); do
 done
 [[ -n "$run_name" && "$run_name" != */* ]]
 run="$repo/logs/$run_name"
-capsule="$run/reproduction"
+parent_name="${VVI_INSNOTES_UPSTREAM_PARENT:-}"
+[[ "$parent_name" != */* && "$parent_name" != "$run_name" ]]
+capsule="$repo/logs/${parent_name:-$run_name}/reproduction"
 data="$repo/../data/InsNotesUpstreamSTFTV1"
 upstream="$capsule/upstream"
 
@@ -29,7 +31,10 @@ test "$(git -C "$upstream" rev-parse HEAD)" = bbbc7c9c26bda7170612814a407b76633c
 git -C "$upstream" diff --exit-code
 cd "$upstream"
 
-if [[ ! -f "$run/validation_selection.csv" ]]; then
+train_args=()
+if [[ -n "$parent_name" ]]; then
+    train_args+=(--recover-from "$repo/logs/$parent_name" --segment-seconds 50400)
+elif [[ ! -f "$run/validation_selection.csv" ]]; then
     smoke=$(mktemp -d)
     trap 'rm -rf -- "$smoke"' EXIT
     srun --ntasks=1 "$py" "$repo/scripts/run_insnotes_upstream.py" smoke "$smoke/upstream-smoke" "$data"
@@ -38,7 +43,7 @@ if [[ ! -f "$run/validation_selection.csv" ]]; then
 fi
 if [[ ! -f "$run/training_complete.json" ]]; then
     code=0
-    "$py" "$repo/scripts/run_insnotes_upstream.py" train "$run" "$data" || code=$?
+    "$py" "$repo/scripts/run_insnotes_upstream.py" train "$run" "$data" "${train_args[@]}" || code=$?
     if (( code == 75 )); then
         echo "Requeueing own job $SLURM_JOB_ID from the saved complete epoch"
         scontrol requeue "$SLURM_JOB_ID"
