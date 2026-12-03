@@ -4,7 +4,7 @@ Smoke runs are intentionally excluded.
 
 | Run ID | Started (Asia/Dubai) | Slurm Job | Direction | Hypothesis | Setting | Status | Run name | Key change | Purpose / comparison |
 |---|---|---|---|---|---|---|---|---|---|
-| VVI-INSNOTES-UPSTREAM-STFT-K12-R1 | 2026-12-02 | 347280 | Audio V3 reproduction | InsNotes K12 Table 8 | INSNOTES-UPSTREAM-STFT-S1-R1 | running after GPU preflight347276 | 20261202__VVI-INSNOTES-UPSTREAM-STFT-K12-R1 | inherit epoch7570; finish 10k epochs | Preserve and compare the epoch7567 IBI source |
+| VVI-INSNOTES-UPSTREAM-STFT-K12-R1 | 2026-12-02 | 347280 → 349868 | Audio V3 reproduction | InsNotes K12 Table 8 | INSNOTES-UPSTREAM-STFT-S1-R1 | 347280 hit CUDA OOM after requeue; 349868 resumed file epoch8918 on ws-l4-019 | 20261202__VVI-INSNOTES-UPSTREAM-STFT-K12-R1 | inherit epoch7570; finish 10k epochs | Preserve and compare the epoch7567 IBI source |
 | VVI-HEX-K16-DIVEQ-C512S512-S0 | 2026-10-10 15:49:40 | 224397 | RQ2; RQ1 control | RQ2-H26; RQ1-H14 control | VVI-HEX-DIVEQ-S1 | running ws-l1-013;24h | 20261010-1549__VVI-HEX-K16-DIVEQ-C512S512-S0 | DiVeQ native512,C/S512; fragment,noMEAN/noRank;200epochs/500k | Quantizer-bundle comparison to20260915 Hex REPO ordinary EMA |
 | VVI-HEX-K16-DIVEQ-C4S4-S0 | 2026-10-10 15:49:40 | 224398 | RQ1-A/native-D; RQ2 | RQ1-H14; RQ2-H26 | VVI-HEX-DIVEQ-S1 | running ws-l1-009;24h | 20261010-1549__VVI-HEX-K16-DIVEQ-C4S4-S0 | DiVeQ native4,C/S4; fragment,noMEAN/noRank;200epochs/500k | Compact joint content/style capacity versus DiVeQ512; not content-only isolation |
 | VVI-RQ2-V2-C512-K26-HEXREPO-S0-R1 | 2026-09-17 13:20:17 | 197821 | RQ2 | RQ2-H23; H25a | VVI-RQ2-S10 | running ws-l1-002;24h | 20260917-1319__VVI-RQ2-V2-C512-K26-HEXREPO-S0-R1 | Current199→769;570 additional epochs; fragment; preserve optimizer/LR | 500500 cumulative steps vs parent130k and Hex500k; not LR-by-step matched |
@@ -14,10 +14,12 @@ STFT IBI jobs342571–342573 completed 10k updates and moved to ARCHIVE on
 2026-11-30. [Acceptance](analyses/20261130_INSNOTES_STFT_IBI_ACCEPTANCE.md).
 STFT IBI R1 jobs345824–345826 completed 20k cumulative updates. Job345827
 finished the combined plots and comparison. [20k acceptance](analyses/20261202_INSNOTES_STFT_IBI_20K_ACCEPTANCE.md).
-Source pretraining continuation347280 is separate from those fine-tuning
-runs. Preflight347276 verified two GPU epochs, boundary reload and repair of
-a missing last validation row. The original IBI source and read-only anchor
-remain outside the continuation rotation.
+Source pretraining continuation is separate from those fine-tuning runs.
+Preflight347276 verified two GPU epochs, boundary reload and validation log
+repair. On Dec 3, 347280 completed 8,919 epochs then hit a CUDA OOM in
+its requeued allocation with 38.81 MiB free. Job349868 resumed from
+the complete matching checkpoint and Slurm state. The original IBI source
+and read-only anchor remain outside the continuation rotation.
 
 IBP-AUDIO-S2-R1 jobs309229/309230 completed9999/300000updates, wrapper exit0,
 and moved to ARCHIVE2026-11-20. GPU audit310460 reproduces all6retained roles:
