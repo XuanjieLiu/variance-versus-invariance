@@ -293,10 +293,12 @@ def fit(model, v3_loss, train_data, arm, lr, steps, callback=None, *, start_step
     return example_digests, optimizer.state_dict()
 
 
-def preflight(config, checkpoint, train_data, domains, output):
+def preflight(config, checkpoint, train_data, domains, output, matched_probe=None):
     from model.v3_loss import V3Loss
 
-    baseline = evaluate(model_from_checkpoint(config, checkpoint), domains, "val")
+    fixed = (None if matched_probe is None else
+             {int(key): value for key, value in matched_probe["fixed_mapping"].items()})
+    baseline = evaluate(model_from_checkpoint(config, checkpoint), domains, "val", fixed=fixed)
     source = baseline["source"]
     fixed = source["maps"]["fixed_source"]
     if (source["accuracy"]["fixed_source"] < .95 or source["weighted_purity"] < .95
@@ -305,17 +307,21 @@ def preflight(config, checkpoint, train_data, domains, output):
     write_json(output / "baseline_validation.json", baseline)
     loss_fn = V3Loss(config["loss_config"])
     trials = []
-    for lr in (3e-5, 1e-4):
-        model = model_from_checkpoint(config, checkpoint)
-        fit(model, loss_fn, train_data, "recon", lr, 60)
-        scored = measure(model, domains["target"]["val"])
-        trials.append({"lr": lr, "target_validation_mse": scored["mse"]})
-        del model
-    lr = min(trials, key=lambda row: row["target_validation_mse"])["lr"]
+    if matched_probe is not None:
+        lr = matched_probe["lr"]
+    else:
+        for lr in (3e-5, 1e-4):
+            model = model_from_checkpoint(config, checkpoint)
+            fit(model, loss_fn, train_data, "recon", lr, 60)
+            scored = measure(model, domains["target"]["val"])
+            trials.append({"lr": lr, "target_validation_mse": scored["mse"]})
+            del model
+        lr = min(trials, key=lambda row: row["target_validation_mse"])["lr"]
     digests = [fit(model_from_checkpoint(config, checkpoint), loss_fn, train_data, arm, lr, 10)[0]
                for arm in ARMS]
-    if not all(value == digests[0] for value in digests):
-        raise RuntimeError("Arms sampled different notes during preflight")
+    expected = matched_probe["matching_batch_digests"] if matched_probe is not None else digests[0]
+    if not all(value == expected for value in digests):
+        raise RuntimeError("Preflight training note batches do not match")
     baseline = evaluate(model_from_checkpoint(config, checkpoint), domains, "test",
                         fixed=fixed, detailed_dir=output)
     write_json(output / "baseline_test.json", baseline)
@@ -324,11 +330,9 @@ def preflight(config, checkpoint, train_data, domains, output):
     print(f"IBI_PREFLIGHT_PASS lr={lr} source_validation={source['accuracy']['fixed_source']}", flush=True)
 
 
-def run(arm, config, checkpoint, train_data, domains, output, parent=None, check_resume=False):
+def run(arm, config, checkpoint, train_data, domains, output, probe, parent=None, check_resume=False):
     from model.v3_loss import V3Loss
 
-    probe = json.loads((checkpoint.parent.parent / "20261129__VVI-IBI-INSNOTES-STFT-PREFLIGHT" /
-                        "preflight.json").read_text())
     fixed = {int(key): value for key, value in probe["fixed_mapping"].items()}
     start_step = STEPS if parent else 0
     end_step = start_step + STEPS
@@ -343,13 +347,17 @@ def run(arm, config, checkpoint, train_data, domains, output, parent=None, check
         best = (parent_best["step"], parent_best["target"]["reconstruction_mse"])
         checkpoint = parent / "final.pt"
         best_checkpoint = parent / "validation_best.pt"
-        if torch.load(checkpoint, map_location="cpu")["step"] != start_step:
+        parent_state = torch.load(checkpoint, map_location="cpu")
+        if parent_state["step"] != start_step:
             raise ValueError("Parent checkpoint step does not match its history")
+        parent_optimizer_available = "optimizer" in parent_state
+        del parent_state
         write_json(output / "resume_lineage.json", {
             "parent_final": str(checkpoint), "parent_final_sha256": sha256_file(checkpoint),
             "parent_best_step": best[0], "parent_best_target_mse": best[1],
             "start_step": start_step, "end_step": end_step, "lr": probe["lr"],
-            "optimizer_state": "fresh AdamW; original checkpoint stores model weights and buffers",
+            "optimizer_state": "fresh AdamW at 10k, matching the original continuation protocol",
+            "parent_optimizer_available": parent_optimizer_available,
             "sampling": "advance original seed-0 sampler, crop RNG and mixed permutation RNG",
         })
     model = model_from_checkpoint(config, checkpoint)
@@ -405,9 +413,13 @@ def main():
         parser.add_argument(arg, type=Path)
     parser.add_argument("--resume-from", type=Path)
     parser.add_argument("--check-resume", action="store_true")
+    parser.add_argument("--preflight-dir", type=Path)
+    parser.add_argument("--match-preflight", type=Path)
     args = parser.parse_args()
     if (args.check_resume and args.resume_from is None) or (args.arm == "preflight" and args.resume_from):
         parser.error("Resume checks require a parent fine-tuning run")
+    if args.match_preflight and args.arm != "preflight":
+        parser.error("--match-preflight is only for preflight")
     args.output.mkdir()
     sys.path.insert(0, str(Path.cwd()))
     config = yaml.safe_load(Path("cfg_v3_insnotes.yaml").read_text())
@@ -433,6 +445,19 @@ def main():
         "eval_takes": {name: {split: sets[split].manifest() for split in sets}
                        for name, sets in domains.items()},
     }
+    preflight_dir = (args.preflight_dir or
+                     args.checkpoint.parent.parent / "20261129__VVI-IBI-INSNOTES-STFT-PREFLIGHT")
+    matched_probe = None
+    if args.match_preflight:
+        reference = json.loads((args.match_preflight / "protocol.json").read_text())
+        keys = ("seed", "steps", "dataset_manifests", "train_takes", "eval_takes")
+        if any(reference[key] != protocol[key] for key in keys):
+            raise ValueError("Matched preflight requires the original dataset and sample splits")
+        matched_probe = json.loads((args.match_preflight / "preflight.json").read_text())
+    if args.arm != "preflight":
+        probe_protocol = json.loads((preflight_dir / "protocol.json").read_text())
+        if probe_protocol != {**protocol, "arm": "preflight"}:
+            raise ValueError("Run protocol differs from its preflight")
     if args.resume_from:
         parent_protocol = json.loads((args.resume_from / "protocol.json").read_text())
         if parent_protocol != protocol:
@@ -442,10 +467,11 @@ def main():
         protocol["steps"] += STEPS
     write_json(args.output / "protocol.json", protocol)
     if args.arm == "preflight":
-        preflight(config, args.checkpoint, train_data, domains, args.output)
+        preflight(config, args.checkpoint, train_data, domains, args.output, matched_probe)
     else:
+        probe = json.loads((preflight_dir / "preflight.json").read_text())
         run(args.arm, config, args.checkpoint, train_data, domains, args.output,
-            args.resume_from, args.check_resume)
+            probe, args.resume_from, args.check_resume)
 
 
 if __name__ == "__main__":

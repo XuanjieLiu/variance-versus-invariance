@@ -1070,6 +1070,26 @@ and swap readouts to the fixed 10k endpoints. Apply the original IBI gate
 and use the late validation trajectory to assess whether loss is still
 decreasing.
 
+### IBI-AUDIO-STFT-S2 -- Matched source checkpoint comparison
+
+Authorized 2026-12-06. Repeat the three IBI-AUDIO-STFT-S1 arms and their
+20k continuation protocol from stock source file epoch9893 (9,894
+completed epochs), SHA-256
+`e1f52c908e47ba5fc02522d70e0279fd73bc9f72883aa82e675d3e1b88f53e37`.
+Compare to the preserved file epoch7567 (7,568 completed epochs).
+New runs use separate directories. Preflight inherits the original
+AdamW LR1e-4 and fixed source code-to-pitch map, checks the same dataset
+manifests, recording lists and first-batch digests, and measures the new
+zero-shot baseline. Keep seed-0 batching, VQ freeze, objective, grouping,
+validation and test protocol matched within each arm.
+
+Use 10k updates followed by the same AdamW state reset at step10k as S1-R1
+and continue to 20k. Compare zero-shot, validation-best and final at each
+budget. Reuse 500-step validation trajectories and the original IBI
+criterion; report target reconstruction, source retention, fixed pitch,
+swap pitch and timbre, and per-instrument performance. This comparison
+uses two checkpoints from one stock source training lineage.
+
 ## IBP-AUDIO-S1 -- InsNotes mel source pretraining
 
 Registered2026-11-06. One scratch seed0 mel-input V3 source run, not an OOD

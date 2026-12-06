@@ -24,12 +24,21 @@ if [[ "$VVI_INSNOTES_IBI_MODE" == prep ]]; then
     srun --ntasks=1 "$py" "$repo/scripts/prepare_insnotes_ibi.py" "$data" "$capsule/dataset_manifest.json"
 elif [[ "$VVI_INSNOTES_IBI_MODE" == report ]]; then
     srun --ntasks=1 "$py" "$repo/scripts/plot_insnotes_ibi_continuation.py" "$run"
+elif [[ "$VVI_INSNOTES_IBI_MODE" == compare-source ]]; then
+    srun --ntasks=1 "$py" "$repo/scripts/compare_insnotes_ibi_sources.py" "$run" "$VVI_INSNOTES_IBI_COMPARE_STEPS"
 else
     test -s "$data/manifest.json"
     args=()
     if [[ -n "${VVI_INSNOTES_IBI_PARENT:-}" ]]; then
         args+=(--resume-from "$repo/logs/$VVI_INSNOTES_IBI_PARENT")
     fi
+    if [[ -n "${VVI_INSNOTES_IBI_PREFLIGHT:-}" ]]; then
+        args+=(--preflight-dir "$repo/logs/$VVI_INSNOTES_IBI_PREFLIGHT")
+    fi
+    if [[ -n "${VVI_INSNOTES_IBI_MATCH_PREFLIGHT:-}" ]]; then
+        args+=(--match-preflight "$repo/logs/$VVI_INSNOTES_IBI_MATCH_PREFLIGHT")
+    fi
+    checkpoint="$repo/logs/${VVI_INSNOTES_IBI_CHECKPOINT:-${source_run##*/}/cp_epoch7567.pt}"
     srun --ntasks=1 "$py" "$repo/scripts/run_insnotes_ibi.py" "$VVI_INSNOTES_IBI_MODE" \
-        "$source_run/cp_epoch7567.pt" "$repo/../data/InsNotesUpstreamSTFTV1" "$data" "$run" "${args[@]}"
+        "$checkpoint" "$repo/../data/InsNotesUpstreamSTFTV1" "$data" "$run" "${args[@]}"
 fi
