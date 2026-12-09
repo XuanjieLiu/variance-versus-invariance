@@ -4,20 +4,10 @@ Smoke runs are intentionally excluded.
 
 | Run ID | Started (Asia/Dubai) | Slurm Job | Direction | Hypothesis | Setting | Status | Run name | Key change | Purpose / comparison |
 |---|---|---|---|---|---|---|---|---|---|
-| VVI-IBI-INSNOTES-STFT-E9894-V3 | 2026-12-06 | 353875 | Audio IBI | IBP-H1 control | IBI-AUDIO-STFT-S2 | running after preflight353872 | 20261206__VVI-IBI-INSNOTES-STFT-E9894-V3 | organized, V3 retained, 10k | Match the epoch7567 pilot |
-| VVI-IBI-INSNOTES-STFT-E9894-RECON | 2026-12-06 | 353877 | Audio IBI | IBP-H1 | IBI-AUDIO-STFT-S2 | running after preflight353872 | 20261206__VVI-IBI-INSNOTES-STFT-E9894-RECON | organized, recon, 10k | Match the epoch7567 pilot |
-| VVI-IBI-INSNOTES-STFT-E9894-MIXED | 2026-12-06 | 353879 | Audio IBI | IBP-H2 | IBI-AUDIO-STFT-S2 | queued at user job limit | 20261206__VVI-IBI-INSNOTES-STFT-E9894-MIXED | mixed, recon, 10k | Match the epoch7567 pilot |
-| VVI-IBI-INSNOTES-STFT-E9894-V3-R1 | 2026-12-06 | 353876 | Audio IBI | IBP-H1 control | IBI-AUDIO-STFT-S2 | submitted afterok:353875 | 20261206__VVI-IBI-INSNOTES-STFT-E9894-V3-R1 | organized, V3 retained, 10k→20k | Match the epoch7567 continuation |
-| VVI-IBI-INSNOTES-STFT-E9894-RECON-R1 | 2026-12-06 | 353878 | Audio IBI | IBP-H1 | IBI-AUDIO-STFT-S2 | submitted afterok:353877 | 20261206__VVI-IBI-INSNOTES-STFT-E9894-RECON-R1 | organized, recon, 10k→20k | Match the epoch7567 continuation |
-| VVI-IBI-INSNOTES-STFT-E9894-MIXED-R1 | 2026-12-06 | 353880 | Audio IBI | IBP-H2 | IBI-AUDIO-STFT-S2 | submitted afterok:353879 | 20261206__VVI-IBI-INSNOTES-STFT-E9894-MIXED-R1 | mixed, recon, 10k→20k | Match the epoch7567 continuation |
 | VVI-HEX-K16-DIVEQ-C512S512-S0 | 2026-10-10 15:49:40 | 224397 | RQ2; RQ1 control | RQ2-H26; RQ1-H14 control | VVI-HEX-DIVEQ-S1 | running ws-l1-013;24h | 20261010-1549__VVI-HEX-K16-DIVEQ-C512S512-S0 | DiVeQ native512,C/S512; fragment,noMEAN/noRank;200epochs/500k | Quantizer-bundle comparison to20260915 Hex REPO ordinary EMA |
 | VVI-HEX-K16-DIVEQ-C4S4-S0 | 2026-10-10 15:49:40 | 224398 | RQ1-A/native-D; RQ2 | RQ1-H14; RQ2-H26 | VVI-HEX-DIVEQ-S1 | running ws-l1-009;24h | 20261010-1549__VVI-HEX-K16-DIVEQ-C4S4-S0 | DiVeQ native4,C/S4; fragment,noMEAN/noRank;200epochs/500k | Compact joint content/style capacity versus DiVeQ512; not content-only isolation |
 | VVI-RQ2-V2-C512-K26-HEXREPO-S0-R1 | 2026-09-17 13:20:17 | 197821 | RQ2 | RQ2-H23; H25a | VVI-RQ2-S10 | running ws-l1-002;24h | 20260917-1319__VVI-RQ2-V2-C512-K26-HEXREPO-S0-R1 | Current199→769;570 additional epochs; fragment; preserve optimizer/LR | 500500 cumulative steps vs parent130k and Hex500k; not LR-by-step matched |
 | VVI-RQ2-V2-C512-K26-HEXREPO-MEAN-S0-R1 | 2026-09-17 13:20:18 | 197822 | RQ2 | RQ2-H24; H25a | VVI-RQ2-S10 | running ws-l1-004;24h | 20260917-1319__VVI-RQ2-V2-C512-K26-HEXREPO-MEAN-S0-R1 | Current199→769; permanent page mean; all other settings retained | Matched long-budget ordinary arm and Hex MEAN; no release |
-
-Matched preflight353872 passed; LR, fixed map and first ten batch hashes
-match the epoch7567 pilot. Comparison jobs353881 and353882 depend on
-all three 10k and 20k arms, respectively.
 
 STFT IBI jobs342571–342573 completed 10k updates and moved to ARCHIVE on
 2026-11-30. [Acceptance](analyses/20261130_INSNOTES_STFT_IBI_ACCEPTANCE.md).
