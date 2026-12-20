@@ -44,6 +44,7 @@ from utils.normfree_diagnostics import (
     OptimizationScaleMonitor, PerStyleCodebookMonitor, non_normalization_parameters,
 )
 from model.factory import get_model
+from model.hex_source_control import FactorHeads, GlyphBatches, validate_control
 from model.v3_loss import V3_RATIO_KEYS
 from model.rank_regularization import RANK_LOG_COLUMNS, RankRegularization, v3_method_specs
 from model.distillation_loss import (
@@ -56,6 +57,9 @@ class Trainer:
         # basic configs
         self.config = config
         validate_snapshot_schedule(config)
+        validate_control(config)
+        self.factor_heads = None
+        self.glyph_batches = None
         if self.config["debug"]:
             self.portion = self.config.get("debug_portion", 0.01)
             self.config["epochs"] = 1
@@ -120,9 +124,11 @@ class Trainer:
         distillation_enabled = validate_distillation_config(config)
         extra_columns = (RANK_LOG_COLUMNS if rank_enabled else ()) + (
             DISTILLATION_COLUMNS if distillation_enabled else ())
+        if config.get("hex_source_control") == "labels":
+            extra_columns += ("content_ce", "style_ce", "content_accuracy", "style_accuracy")
         self.loss_logger = LossLogger(self.log_dir, extra_columns=extra_columns,
             diagnostic_columns=("v3_loss", "content_loss", "style_loss", "sample_loss", "fragment_loss")
-            if distillation_enabled else ())
+            if distillation_enabled or config.get("hex_source_control") else ())
         self.codebook_logger = CodebookMetricLogger(self.log_dir)
         self.v3_ratio_logger = V3RatioLogger(
             self.log_dir, config["loss_config"]["relativity"]
@@ -179,8 +185,10 @@ class Trainer:
             num_workers=config["num_workers"],
             n_fragments=config["model_config"]["n_fragments"],
             fragment_len=config["model_config"]["fragment_len"],
-            shuffle=True,
+            shuffle=not config.get("hex_source_control"),
         )
+        if config.get("hex_source_control"):
+            self.glyph_batches = GlyphBatches(self.train_loader, config["random_seed"])
         logging.info("Train dataloader ready.")
         self.val_loader = dataloader_module.get_dataloader(
             os.path.join(self.data_dir, "val"),
@@ -313,6 +321,11 @@ class Trainer:
                 momentum=optimizer_config["momentum"],
                 weight_decay=optimizer_config["weight_decay"],
             )
+        if config.get("hex_source_control") == "labels":
+            # Preserve the common backbone and EMA initialization RNG stream.
+            with torch.random.fork_rng(devices=[]):
+                self.factor_heads = FactorHeads(model_config, len(self.S_LIST)).to(self.device)
+            self.optimizer.add_param_group({"params": self.factor_heads.parameters()})
         logging.info(f"Optimizer {optimizer_config['optimizer']} set up.")
 
         # loss function
@@ -332,6 +345,11 @@ class Trainer:
                 )
                 if validate_distillation_config(config) and "representation_distillation" not in checkpoint_state:
                     raise ValueError("Cannot initialize an RD-V3 student by resuming a non-distillation model")
+                if config.get("hex_source_control"):
+                    if checkpoint_state.get("hex_source_control") != config["hex_source_control"]:
+                        raise ValueError("Source control mismatch on resume")
+                    if self.factor_heads is not None:
+                        self.factor_heads.load_state_dict(checkpoint_state["factor_heads"])
                 completed_epoch = int(checkpoint_state["epoch"])
                 self.start_epoch = completed_epoch + 1
                 transform_config = self.config.get("checkpoint_transform")
@@ -631,7 +649,9 @@ class Trainer:
             epoch_losses_train = {}
             epoch_count_train = 0
             epoch_v3_ratios_train = {}
-            for i, (batch_data, c_labels, s_labels) in enumerate(self.train_loader):
+            batches = (self.glyph_batches.epoch_batches(epoch)
+                       if self.glyph_batches is not None else self.train_loader)
+            for i, (batch_data, c_labels, s_labels) in enumerate(batches):
                 # Move data to device
                 batch_data = batch_data.to(device=self.device)
                 if scale_monitor is not None:
@@ -659,6 +679,8 @@ class Trainer:
                         batch_data,
                         native_vq=rest[0] if self.loss.rank_enabled else None,
                     )
+                    if self.factor_heads is not None:
+                        self.factor_heads.add_losses(loss_outputs, emb_c_vq, emb_s, c_labels, s_labels)
                     v3_ratios = {
                         name: loss_outputs.pop(name) for name in V3_RATIO_KEYS
                     }
@@ -976,6 +998,8 @@ class Trainer:
                     batch_data,
                     native_vq=rest[0] if self.loss.rank_enabled else None,
                 )
+                if getattr(self, "factor_heads", None) is not None:
+                    self.factor_heads.add_losses(loss_outputs, emb_c_vq, emb_s, c_labels, s_labels)
                 if monitor is not None:
                     monitor.collect(batch_data, outputs, emb_c, emb_s, vq_indices,
                                     c_labels, s_labels, self.loss.last_statistics)
@@ -1074,6 +1098,10 @@ class Trainer:
             "best_validation_loss": getattr(self, "best_validation_loss", None),
             "best_validation_epoch": getattr(self, "best_validation_epoch", None),
         }
+        if getattr(self, "config", {}).get("hex_source_control"):
+            state["hex_source_control"] = self.config["hex_source_control"]
+            if self.factor_heads is not None:
+                state["factor_heads"] = self.factor_heads.state_dict()
         metadata = getattr(getattr(self, "loss", None), "distillation_metadata", None)
         if metadata is not None:
             state["representation_distillation"] = metadata

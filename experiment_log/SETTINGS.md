@@ -2,6 +2,7 @@
 
 | Setting | Direction | Hypothesis | State |
 |---|---|---|---|
+| VVI-IBI-HEX-S1 | V5 RQ6, HexDigits | IBP-H3 and H4 | registered for source preflight |
 | VVI-HEX-DIVEQ-S1 | RQ1-A/native-D; RQ2 quantizer | RQ1-H14; RQ2-H26 | running224397/224398 from2026-10-10 15:49+04; preflight passed |
 | VVI-H0 | RQ1/RQ2 | historical references | completed |
 | VVI-S1 | RQ1-A | RQ1-H1 | completed |
@@ -1294,3 +1295,26 @@ reproduction, common init hashes, unchanged teacher/BN/VQ, finite losses,
 student encoder/decoder gradients, complete metrics/plots and cleanup passed
 in310464. This is engineering evidence only. All compute through SLURM;
 formal2x ws-ia GPU,32GB,4CPU,24h. See [RD-V3 manual/config reference](../manuals/representation_distillation.md).
+
+## VVI-IBI-HEX-S1 · HexDigits source controls, seed 0
+
+Registered 2026-12-20 in support of V5 RQ6. Compare
+`configs/hex/v2/cfg_ibi_hex_{reconstruction,labels}_s0.yaml`. Both use
+HexDigitsV2 train, one shared seeded permutation of individual glyphs per epoch
+without replacement, 512 glyphs per batch, 2,500 updates × 60 epochs =
+76.8 million image presentations. Verify initial-state and order hashes.
+Both use the K16 EMA V3 backbone, BN, 512 dimensions per branch, per-image
+style decoding and AdamW. No page loss, rank term or teacher. V3 statistics
+on the arbitrary reshaped batches serve only as diagnostics.
+
+Both minimize reconstruction MSE + 0.1 × commitment. The label arm adds
+unit-weight 16-way character CE on the straight-through quantized vector and
+8-way color CE on style. The two linear heads never feed the decoder and
+will be discarded before adaptation. Primary checkpoint is final epoch 59
+(zero-based). Keep current and health-gated best macro only.
+
+Inspect source reconstruction, active codes, one-to-one alignment, factor
+accuracy, cross-factor leakage and swaps before downstream comparisons.
+Weak or collapsed factorization is a source result. It cannot establish
+failure of IBI. Compare both to historical V3 with its page and rank
+constraints as a bundled reference. Consult V5 RQ6 for the transfer protocol.
