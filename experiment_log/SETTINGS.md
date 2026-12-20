@@ -2,7 +2,7 @@
 
 | Setting | Direction | Hypothesis | State |
 |---|---|---|---|
-| VVI-IBI-HEX-S1 | V5 RQ6, HexDigits | IBP-H3 and H4 | registered for source preflight |
+| VVI-IBI-HEX-S1 | V5 RQ6, HexDigits | IBP-H3 and H4 | 388197 and 388198 queued 2026-12-20 11:14 +04, QOSMaxJobsPerUserLimit |
 | VVI-HEX-DIVEQ-S1 | RQ1-A/native-D; RQ2 quantizer | RQ1-H14; RQ2-H26 | running224397/224398 from2026-10-10 15:49+04; preflight passed |
 | VVI-H0 | RQ1/RQ2 | historical references | completed |
 | VVI-S1 | RQ1-A | RQ1-H1 | completed |
@@ -1318,3 +1318,9 @@ accuracy, cross-factor leakage and swaps before downstream comparisons.
 Weak or collapsed factorization is a source result. It cannot establish
 failure of IBI. Compare both to historical V3 with its page and rank
 constraints as a bundled reference. Consult V5 RQ6 for the transfer protocol.
+
+Submitted from revision `795dc0f` via `scripts/submit_slurm.sh` on ws-ia,
+one GPU, 4 CPUs, 32G and 24 hours per run. Both jobs are independent.
+Record the actual start revision from each run's `reproducibility/git_head.txt`
+after scheduling. The submission receipts and config hashes are in
+[V5](../../v5/experiment_records/ibi_hex_p0_20261220.json).
