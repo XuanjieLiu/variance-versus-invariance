@@ -2,7 +2,7 @@
 
 | Setting | Direction | Hypothesis | State |
 |---|---|---|---|
-| VVI-IBI-HEX-S1 | V5 RQ6, HexDigits | IBP-H3 and H4 | 388197 and 388198 queued 2026-12-20 11:14 +04, QOSMaxJobsPerUserLimit |
+| VVI-IBI-HEX-S1 | V5 RQ6, HexDigits | IBP-H3 and H4 | 388197 and 388198 completed 2026-12-20. [Source review](analyses/20261223_IBI_HEX_P0_SOURCE.md) on 2026-12-23. OOD comparisons pending. |
 | VVI-HEX-DIVEQ-S1 | RQ1-A/native-D; RQ2 quantizer | RQ1-H14; RQ2-H26 | running224397/224398 from2026-10-10 15:49+04; preflight passed |
 | VVI-H0 | RQ1/RQ2 | historical references | completed |
 | VVI-S1 | RQ1-A | RQ1-H1 | completed |
@@ -1321,6 +1321,13 @@ constraints as a bundled reference. Consult V5 RQ6 for the transfer protocol.
 
 Submitted from revision `795dc0f` via `scripts/submit_slurm.sh` on ws-ia,
 one GPU, 4 CPUs, 32G and 24 hours per run. Both jobs are independent.
-Record the actual start revision from each run's `reproducibility/git_head.txt`
-after scheduling. The submission receipts and config hashes are in
+Both runs started at revision `eff05e3` per `reproducibility/git_head.txt`.
+The submission receipts and config hashes are in
 [V5](../../v5/experiment_records/ibi_hex_p0_20261220.json).
+
+Both completed 150,000 updates. At final validation, label supervision
+produced perfect character alignment while ordinary reconstruction produced
+16.06% one-to-one accuracy. The [source review](analyses/20261223_IBI_HEX_P0_SOURCE.md)
+also found character information in both style branches. Retain the fixed
+epoch-59 comparison and distinguish source alignment from the downstream
+question of IBI after the classifiers are removed.
