@@ -515,3 +515,26 @@ GPU预检入口为`python scripts/smoke_s10_resume.py --arm repo`和`--arm mean`
 ws-ia的MaxTime为24h；若超时只能按实际完成epoch归档，再从current恢复剩余
 预算，不覆盖原run，不将目标epoch写成已完成。提交仍用`VVI_TIME=24:00:00`
 和现有入口；不自动取消其他任务。
+
+## IBI-R18-HEX-S1 · 连续表征
+
+使用 [已注册设置](../experiment_log/SETTINGS.md#ibi-r18-hex-s1--supervised-source-trajectories)。所有 GPU 验证在计算节点执行。临时权重由 smoke 自行清理。
+
+```bash
+srun -p ws-ia -N 1 --gres=gpu:1 --cpus-per-task=4 --mem=32G --time=00:20:00 bash -lc '
+  set -eu
+  source /home/xuanjie.liu/miniconda3/etc/profile.d/conda.sh
+  conda activate xuanjie
+  cd /home/xuanjie.liu/Projects/variance-versus-invariance
+  python -u -m ibi_resnet.smoke
+'
+```
+
+正式提交前核对 ACTIVE、同名目录、Slurm 队列与提交回执。以 content 组为例，其他组替换 arm 和 run ID。
+
+```bash
+VVI_TIME=24:00:00 VVI_JOB_SCRIPT=slurm/ibi_resnet.sbatch bash scripts/submit_slurm.sh \
+  configs/hex/resnet18/content_s0.yaml 20261223__IBI-R18-HEX-CONTENT-S0 IBI-R18-HEX-CONTENT-S0
+```
+
+`launch.json` 保存初始化哈希，`orders.json` 保存逐轮排列哈希。对比 `train.jsonl` 和 `validation.json`。只在计算节点显式传入 `--resume` 以对应的 `current.pt` 恢复同一轨迹。恢复前核对目录及作业状态，保留中断记录。若出现尚未被索引的快照，先核对它与上次续训点的关系，训练程序拒绝覆写。相关实验结束后按[逐文件复核流程](ibi_checkpoint_review.md)登记用途与依赖。

@@ -1331,3 +1331,60 @@ produced perfect character alignment while ordinary reconstruction produced
 also found character information in both style branches. Retain the fixed
 epoch-59 comparison and distinguish source alignment from the downstream
 question of IBI after the classifiers are removed.
+
+## IBI-R18-HEX-S1 — supervised source trajectories
+
+Registered 2026-12-23 in support of V5 RQ6 / IBI-T1. Four separate
+scratch arms, seed 0. Matched supervision is the starting point for
+studying when a useful representation begins to change subsequent learning.
+[Cross-project plan](../../v5/research/directions/RQ6_INDUCTIVE_BIAS_PERSISTENCE.md).
+This batch trains sources only. No OOD selection or adaptation.
+
+| Arm | Unit-weight cross entropy added to mean pixel MSE |
+|---|---|
+| content | Predict character c (16) from the first half |
+| factorized | Predict c and color s (8) from their respective halves |
+| joint | Predict the single label 8c+s (128) from the whole vector |
+| entangled | Predict c and (c+s) mod 8 from the two halves |
+
+All three complete label encodings are invertible. Factorized and entangled
+share the number of logits and losses. The joint readout has different
+capacity and the content arm has less supervision. Compare true factors
+with common posthoc measurements. Do not rank methods by total CE.
+
+- HexDigitsV2 immutable manifest SHA-256
+  `120228b3129feddde5c9d64b0cff06a293bceb163d385ae5ce03bf2c8947254c`.
+  Full 1,280,000 training glyphs and 160,000 validation glyphs. RGB
+  48×32 normalized to [-1,1]. No augmentation or test data. Lexical page
+  order followed by independent uniform permutations of single glyphs,
+  without replacement per epoch. Compare initial model and order hashes.
+- Standard ResNet-18 with small-image stride-1 stem, no initial pooling.
+  Continuous 128+128 projection, four transposed-convolution stages, BN
+  and tanh. No VQ, grouping, V3, rank, teacher, arithmetic or other
+  structural loss. Same random weights including the three readouts.
+  Head outputs never feed the decoder. Only active heads receive gradients.
+- 100 epochs × 2,500 updates × 512 glyphs, AdamW, LR 3e-4 to 3e-5
+  cosine by step, weight decay .01, FP32 with TF32 enabled on CUDA.
+  One ws-ia GPU, 4 CPUs, 32 GiB, 24h. GPU smoke on real data verifies
+  step-one restart, strict load, hashes, sampling and all four objectives.
+- Validation at every full epoch plus all extra snapshot steps. Compare
+  source validation MSE, task accuracy, ridge readouts in both directions
+  from each branch and nearest RGB template self / swap / real accuracies.
+  Use 32 disjoint fit and 32 score pages per color (4,096 crops each).
+  Inspect leakage and both donor-following rates. Task label accuracy does
+  not certify factorization. Acceptance requires complete histories, matching
+  orders, finite metrics, valid real-image controls and readable checkpoints.
+  Weak factorization remains an outcome. Track both raw and matched sources.
+- User-requested snapshot exception for this continuous model. No atom
+  purity exists. Keep 38 fixed-age model states, including BN and heads,
+  steps 0, 1, 10, 25, 50, 100, 250, 500, 1250, 1875, then epochs 1–10
+  and 15–100 every five. Primary comparison uses these ages. Validation
+  objective minimum over saved nonzero ages is secondary and points into
+  the same set. One rolling `current.pt` additionally holds the optimizer,
+  scheduler, RNG and history. Nothing in snapshot storage rotates.
+- All files begin at HOLD. Apply [review rules](../manuals/ibi_checkpoint_review.md)
+  after source acceptance, matched transfers and mechanism / replication
+  decisions. Keep cited anchors and dependencies, flag unneeded states
+  individually with evidence and byte counts. No automatic removal.
+- Separate [MPI3D-Real preparation](../manuals/mpi3d_real.md) validates
+  physical data and labels only. No MPI3D model launches in this batch.

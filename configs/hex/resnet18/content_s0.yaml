@@ -1,0 +1,11 @@
+arm: content
+seed: 0
+data_dir: ../data/HexDigitsV2
+dataset_manifest_sha256: 120228b3129feddde5c9d64b0cff06a293bceb163d385ae5ce03bf2c8947254c
+batch_size: 512
+workers: 4
+epochs: 100
+learning_rate: 0.0003
+final_learning_rate: 0.00003
+weight_decay: 0.01
+snapshot_steps: [0, 1, 10, 25, 50, 100, 250, 500, 1250, 1875, 2500, 5000, 7500, 10000, 12500, 15000, 17500, 20000, 22500, 25000, 37500, 50000, 62500, 75000, 87500, 100000, 112500, 125000, 137500, 150000, 162500, 175000, 187500, 200000, 212500, 225000, 237500, 250000]

@@ -11,9 +11,16 @@ experiments; `ACTIVE_RUNS.md` and `ARCHIVE.md` own run lifecycle state.
 | [RQ3: joint K/D scaling](directions/RQ3_CODEBOOK_SCALING.md) | Warm K52 and PCA-warm K104 succeed, while flat K128 scratch is unstable even at C128. Healthy usage is not enough: semantic parent structure must be inherited or explicitly constrained. | high | none | Generalize the successful PCA-warm transform from K52 to K128 with D128. |
 | [RQ4 bridge: arithmetic-guided unseen-style adaptation](directions/RQ4_ARITHMETIC_STYLE_ADAPTATION.md) | V5 Teacher A passed its gate; V5 is canonical for all AGUSA hypotheses and conclusions. | teacher qualified | none in VVI | Follow the [V5 dashboard](../../v5/EXPERIMENT_SUMMARY.md): matched Teacher B, then OOD controls. |
 
+## Current IBI direction
+
+[IBI-R18-HEX-S1](SETTINGS.md#ibi-r18-hex-s1--supervised-source-trajectories)
+starts with four matched source trajectories and fixed snapshot ages. [Active ledger](ACTIVE_RUNS.md) ·
+[checkpoint review](../manuals/ibi_checkpoint_review.md) ·
+[MPI3D-Real](../manuals/mpi3d_real.md). V5 RQ6 owns the transfer study.
+
 ## Metric contract
 
-Current priority2026-11-21: [IBI RD-V3 source-age transfer](analyses/20261121_RD_HEX_ACCEPTANCE_AND_SOURCE_AGE.md).
+Historical priority 2026-11-21: [IBI RD-V3 source-age transfer](analyses/20261121_RD_HEX_ACCEPTANCE_AND_SOURCE_AGE.md).
 Both audio R1 jobs309229/309230 completed10000epochs/300k, but [acceptance](analyses/20261120_INSNOTES_10000E_ACCEPTANCE.md)
 still fails the source gate: selected1:1=.3321/.7917 despite lower recon.
 The HEX LR pair completed200epochs with best/final full-VAL1:1/purity1.0.
