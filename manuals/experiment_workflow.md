@@ -518,6 +518,10 @@ ws-ia的MaxTime为24h；若超时只能按实际完成epoch归档，再从curren
 
 ## IBI-R18-HEX-S1 · 连续表征
 
+已推送并在 student-lab 快进到匹配版本后，先运行 `bash scripts/submit_ibi_sources.sh --check`。检查 `squeue`、已有回执、同名输出和可用空间。确认无冲突后，运行 `bash scripts/submit_ibi_sources.sh --submit`。该批次入口用下方 `srun` 在计算节点逐组验证，通过后依次用现有提交脚本启动 Factorized、Entangled、Content、Joint。它仅处理四组已登记的源训练。MPI3D-Real 数据另行准备。
+
+`slurm_logs/IBI-R18-HEX-S1/` 按 Run ID 保存提交回执，已记录的作业会跳过。若提交期间断线，保留 `pending` 标记，核对 `sacct`、`squeue` 与同名日志后再补齐回执。任何不确定状态都不要重提。同步更新 ACTIVE 和项目页。以下命令用于理解各环节，不要在批量提交后再次逐条运行。
+
 使用 [已注册设置](../experiment_log/SETTINGS.md#ibi-r18-hex-s1--supervised-source-trajectories)。所有 GPU 验证在计算节点执行。临时权重由 smoke 自行清理。
 
 ```bash
