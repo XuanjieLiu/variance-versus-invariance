@@ -1436,3 +1436,22 @@ Timing requires a later transfer series.
   submissions use scripts/submit_slurm.sh on ws-ia, 1 GPU, 4 CPUs, 32G, 8h.
   Recover interrupted submissions by inspecting Slurm, logs and per-job
   receipts before invoking the guard again.
+
+### IBI-R18-FT-S1 / IBI-T1 post hoc BN check, 2026-12-25
+
+Evaluation only, after viewing the 12 endpoints. Preserve the original
+100-batch BN control and compare it with the simultaneous step-100 model.
+In addition, give frozen source and endpoint weights the source running
+buffers, then independently calibrate each on the same last 256 visible
+batches (9745–10000), no gradients. Use stored source probes. Under the
+verified BN momentum 0.1, prior statistics have coefficient 0.9^256, about
+1.93e-12. This approximates the terminal statistics of a frozen model,
+without claiming to replay 10k updates. Verify endpoint reproduction and
+both retained checkpoint hashes. Swapping calibrated source buffers into
+final weights is a sensitivity check only, since the activations change.
+No checkpoint writes. Compare within-mask changes and their Factorized
+minus Entangled differences for the frozen probe and swap joint accuracy.
+Include old-domain generation and readout, and assess visible MSE. This
+cannot remove learned affine BN parameters or BN's role during training.
+Worker command: python -m ibi_resnet.audit_transfer_bn --pair primary
+or secondary, under srun with IBI_GIT set to the source revision.
