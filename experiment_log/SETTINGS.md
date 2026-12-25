@@ -1455,3 +1455,50 @@ Include old-domain generation and readout, and assess visible MSE. This
 cannot remove learned affine BN parameters or BN's role during training.
 Worker command: python -m ibi_resnet.audit_transfer_bn --pair primary
 or secondary, under srun with IBI_GIT set to the source revision.
+
+## IBI-R18-NEXT-S1 — paired replication and BN interventions
+
+Registered 2026-12-25 before launching the 42 formal jobs. V5 RQ6 / IBI-T1.
+Carry forward IBI-R18-HEX-S1 and IBI-R18-FT-S1 data, optimization, masks,
+checks and retention, with the following changes.
+
+- Six sources. Pair Factorized (F) with Entangled (E) for each initialization
+  seed 1, 2, 3. Epoch permutations use 1000 × seed + zero-based epoch.
+  Validate initialization and order hashes within each pair. Keep 38 model
+  states plus recovery per source, all HOLD. Never overwrite the pilot.
+- Eighteen standard reconstruction transfers, one per source and mask,
+  after successful source training at 250k steps. Verify the source digest
+  against its completed index. Keep transfer sampling at seed 0 and budgets
+  at 10k updates of 510 items. Retain current and best visible validation
+  MSE, HOLD. No OOD choice of source age, weights or training length.
+- Independent replication target (pilot secondary measure, +8.17 pp).
+  Recalibrate source and final copies from source BN buffers on identical
+  visible batches 9745–10000, momentum .1. Compute final minus source
+  held swap joint accuracy, F minus E within each mask. Average three masks
+  equally per pair and report all three differences, mean and range. Pilot
+  seed 0 is separate. Require positive differences in each independent pair
+  and a positive balanced-mask mean for consistent replication. Report mixed
+  directions, fit divergence and old-domain losses explicitly. Keep original
+  character probe gains, self scores, wrong donor rates and MSE alongside.
+- Eighteen controls. Reuse six completed seed-0 standard endpoints and cross
+  F/E × three masks with stats (BN eval using source running mean/variance,
+  gamma/beta trainable), affine (BN train, fixed gamma/beta), both (BN eval
+  and fixed gamma/beta). Apply to encoder and decoder, audit each layer's
+  frozen tensors and batch counters. Compare within-mask raw endpoint gains
+  and F–E contrasts to standard, report visible MSE and old retention.
+  Fixed statistics change training normalization and gradients as well as
+  buffer updates. Do not interpret this as a pure buffer intervention.
+- Post-fit recovery diagnostic on all 36 new endpoints and the six seed-0
+  standard endpoints. Only BN running state changes on a clone, no reset,
+  no gradients. Use the same 100 × 510 IID draws from 128 old train pages
+  per style, seed 0. Record before/after old self color, joint, fixed probe,
+  held swaps, held self and visible fit. Assess the remaining gap to source
+  and any OOD tradeoff. Old data are diagnostic only and never enter FT.
+  Preserve both original weights and buffers. The pilot gallery scores
+  unmodified 10k checkpoints against recorded metrics. Eight cases per
+  mask are color-stratified without outcome selection, plus one example
+  per observed F/E correctness pattern, shown separately.
+- GPU preflight via srun on ws-ia with module ibi_resnet.next_batch --smoke.
+  Then scripts/submit_r18_next.sh --check and --submit. Each run uses the
+  repository submit_slurm.sh, one GPU, four CPUs, 32 GiB, 24h source or 8h
+  transfer. Check slurm_logs/IBI-R18-NEXT-S1 receipts and queue before retrying.
