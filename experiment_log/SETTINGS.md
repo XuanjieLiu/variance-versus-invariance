@@ -1388,3 +1388,51 @@ with common posthoc measurements. Do not rank methods by total CE.
   individually with evidence and byte counts. No automatic removal.
 - Separate [MPI3D-Real preparation](../manuals/mpi3d_real.md) validates
   physical data and labels only. No MPI3D model launches in this batch.
+
+## IBI-R18-FT-S1 — matched new-color adaptation
+
+Registered 2026-12-25, V5 RQ6 / IBI-T1, seed 0. Use the **epoch 100**
+(step 250000) snapshots from IBI-R18-HEX-S1. Check source completion,
+paired initialization and orders, validation history, source indices and
+SHA-256 before submission. All earlier source snapshots stay on HOLD.
+The question at this fixed age is whether source factorization predicts
+subsequent learning under an identical, unsupervised reconstruction objective.
+Timing requires a later transfer series.
+
+- Cross Factorized, Entangled, Content and Joint with checker, reverse and
+  balanced. On HexDigitsV2OODColors use c=0..15 and s in lexical color order.
+  Expose even c+s, odd c+s or a seeded connected random mask with 32 even
+  and 32 odd cells. Every row has four visible colors, every color eight
+  characters. Adapt uses 64 cells × 256 images = 16,384. The complement is
+  withheld. Do not infer a pure effect of graph connectivity from a single
+  random mask. Checker parity is also related to the mixed label formula.
+- Strip the heads. Train the full encoder and decoder including BN with RGB
+  MSE on individual [-1,1] crops only. Fresh AdamW, constant 1e-4, decay .01.
+  Independent uniform sampling with replacement, same indices across arms.
+  510 × 10,000 = 5.1 million presentations. No grouping, replay, VQ or labels.
+  Run a separate no-gradient BN calibration on a clone for the first 100
+  batches, with the original running statistics as initialization.
+- Fit ridge character probes on old val (32 pages/color) at step 0 and freeze.
+  Full vector primary, each half secondary. Old test uses 32 disjoint pages
+  per color. OOD test uses all 256 examples per cell. Measure at step 0,
+  1, 10, 25, 50, 100 and every 250 steps. Report MSE, real and reconstructed
+  character/color/joint recognition by disjoint RGB val templates. Templates
+  cover all cells for scoring only. Held swaps use visible test donors, each
+  of 32 possible donor-cell pairs eight times per target. Track wrong-donor
+  following. A branch swap need not be meaningful under Joint supervision.
+- Primary outcome is final minus zero-step held-cell frozen character accuracy,
+  Factorized minus Entangled within mask. Check absolute levels and ceiling,
+  visible validation fit, old retention, calibration and held swap changes.
+  Require consistent directions beyond zero-shot and BN-only explanations,
+  including the non-parity mask, before prioritizing replication. Treat mixed
+  outcomes as inconclusive. Masks are repeated measures on one source seed.
+- With continuous latents there is no macro atom purity. Keep current with
+  optimizer and one best post-update visible validation MSE checkpoint (4,096
+  glyphs), both HOLD. Neither test nor held-out validation picks a checkpoint.
+  Final step is primary. Require 46 finite curve rows, matching draw and
+  within-mask pool hashes, complete receipts and valid RGB controls for review.
+- Entry points: configs/hex/resnet18/transfer_s0.yaml and
+  scripts/submit_ibi_transfer.sh --check, --smoke, --submit in order. Formal
+  submissions use scripts/submit_slurm.sh on ws-ia, 1 GPU, 4 CPUs, 32G, 8h.
+  Recover interrupted submissions by inspecting Slurm, logs and per-job
+  receipts before invoking the guard again.

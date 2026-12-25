@@ -14,7 +14,8 @@ experiments; `ACTIVE_RUNS.md` and `ARCHIVE.md` own run lifecycle state.
 ## Current IBI direction
 
 [IBI-R18-HEX-S1](SETTINGS.md#ibi-r18-hex-s1--supervised-source-trajectories)
-starts with four matched source trajectories and fixed snapshot ages. [Active ledger](ACTIVE_RUNS.md) ·
+completed all four paired sources. The [12 new-color transfers](SETTINGS.md#ibi-r18-ft-s1--matched-new-color-adaptation)
+start from epoch 100 and compare held-out gains under three balanced masks. [Active ledger](ACTIVE_RUNS.md) ·
 [checkpoint review](../manuals/ibi_checkpoint_review.md) ·
 [MPI3D-Real](../manuals/mpi3d_real.md). V5 RQ6 owns the transfer study.
 

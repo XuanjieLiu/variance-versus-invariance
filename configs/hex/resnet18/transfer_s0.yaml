@@ -1,0 +1,23 @@
+age: 250000
+seed: 0
+batch: 510
+steps: 10000
+lr: 0.0001
+weight_decay: 0.01
+interval: 250
+early: [1, 10, 25, 50, 100]
+bn_batches: 100
+splits: [checker, reverse, balanced]
+sources:
+  factorized:
+    run: 20261223__IBI-R18-HEX-FACTORIZED-S0
+    sha256: 874148ba982b48666f20fc9d1bda8e38234713f833f6f62e9d380d4491b07abb
+  entangled:
+    run: 20261223__IBI-R18-HEX-ENTANGLED-S0
+    sha256: 1c31c922da9856aeaa1ce90911c1af4d88115f7349077370b557c2fbd7039e4f
+  content:
+    run: 20261223__IBI-R18-HEX-CONTENT-S0
+    sha256: 9af1a5533f3ddd21aeb79c558a3181868824b42f06bf646753f93e5837941d0d
+  joint:
+    run: 20261223__IBI-R18-HEX-JOINT-S0
+    sha256: 8099860723caf25fc0ade3d064626b66d73db18d1b121ef0067d03d5f94b7e01
