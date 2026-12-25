@@ -13,6 +13,13 @@ experiments; `ACTIVE_RUNS.md` and `ARCHIVE.md` own run lifecycle state.
 
 ## Current IBI direction
 
+[IBI-R18-NEXT-S1](SETTINGS.md#ibi-r18-next-s1--paired-replication-and-bn-interventions)
+submitted 42 jobs (424558–424599) on 2026-12-25. Six paired sources,
+18 standard descendants and 18 seed-0 BN interventions are in the
+[active ledger](ACTIVE_RUNS.md). Reuse the previous standard endpoints.
+[Pilot recovery and gallery](../../v5/research/directions/RQ6_INDUCTIVE_BIAS_PERSISTENCE.md#old-domain-recalibration-and-swap-examples)
+cover GPU diagnostics 424549 and 424550. No source or endpoint was replaced.
+
 [IBI-R18-HEX-S1](SETTINGS.md#ibi-r18-hex-s1--supervised-source-trajectories)
 completed all four paired sources. The [12 new-color transfers](SETTINGS.md#ibi-r18-ft-s1--matched-new-color-adaptation)
 start from epoch 100 and compare held-out gains under three balanced masks. [Active ledger](ACTIVE_RUNS.md) ·
