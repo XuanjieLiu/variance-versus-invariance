@@ -158,7 +158,8 @@ def train_run(cfg, root, train, val, device, *, smoke=False, resume=False, stop_
     sums = torch.zeros(4, device=device, dtype=torch.float64)
     seen = 0
     for epoch in range(step // per_epoch, total // per_epoch):
-        perm = torch.randperm(n, generator=torch.Generator().manual_seed(seed + epoch))
+        # Keep legacy ordering by default. Replicas use disjoint epoch seed ranges.
+        perm = torch.randperm(n, generator=torch.Generator().manual_seed(cfg.get("order_seed", seed) + epoch))
         digest = hashlib.sha256(perm.numpy().tobytes()).hexdigest()
         if order_hashes.setdefault(str(epoch), digest) != digest:
             raise ValueError("Sampling order changed on restart")

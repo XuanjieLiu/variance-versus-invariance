@@ -15,6 +15,7 @@ from torch.nn import functional as F
 import yaml
 
 from .model import ResNetAE
+from .old_calibration import calibrated_copy, old_pool, recover
 from .train import atomic, file_record, sha, state_hash
 from .transfer_data import load_transfer
 from .transfer_eval import Evaluator
@@ -27,7 +28,7 @@ def source(cfg, arm, verify_all=False):
     history, orders = read("validation.json"), read("orders.json")
     ages = launch["snapshots"]
     if (not index["completed"] or any(x["run"] != root.name for x in (index, launch, done))
-            or launch["arm"] != arm or launch["seed"] != 0 or launch["smoke"]
+            or launch["arm"] != arm or launch["seed"] != cfg.get("source_seed", 0) or launch["smoke"]
             or done["step"] != cfg["age"] or done["final"] != history[-1]
             or len(ages) != 38 or len(orders) != 100
             or [r["step"] for r in history] != sorted(set(ages + list(range(2500, 250001, 2500))))
@@ -36,8 +37,13 @@ def source(cfg, arm, verify_all=False):
             or [r["step"] for r in index["records"] if r["role"] == "snapshot"] != ages):
         raise ValueError(f"Incomplete source {root}")
     path = root / "snapshots" / f"step_{cfg['age']:07d}.pt"
-    if sha(path) != cfg["sources"][arm]["sha256"]:
+    record, = [r for r in index["records"] if r["role"] == "snapshot" and r["step"] == cfg["age"]]
+    digest = sha(path)
+    spec = cfg["sources"][arm]
+    if (record["file"] != str(path.relative_to(root)) or record["bytes"] != path.stat().st_size
+            or digest != record["sha256"] or spec.get("sha256") not in (None, digest)):
         raise ValueError(f"Unexpected source snapshot {path}")
+    spec["sha256"] = digest
     if verify_all:
         for r in index["records"]:
             p = root / r["file"]
@@ -46,7 +52,7 @@ def source(cfg, arm, verify_all=False):
         print(f"verified {arm}: {len(ages)} snapshots + recovery", flush=True)
     cp = torch.load(path, map_location="cpu", weights_only=True)
     if (cp["run"] != root.name or cp["step"] != cfg["age"] or cp["config"]["arm"] != arm
-            or cp["validation"] != history[-1]):
+            or cp["config"]["seed"] != launch["seed"] or cp["validation"] != history[-1]):
         raise ValueError(f"Wrong source metadata {path}")
     model = ResNetAE()
     model.load_state_dict(cp["model"], strict=True)
@@ -69,9 +75,54 @@ def images(t):
     return t.to("cuda", memory_format=torch.channels_last) if t.ndim == 4 else t.cuda()
 
 
+class BatchNormControl:
+    """Configure every encoder and decoder BN. Reapply modes after each validation."""
+
+    def __init__(self, model, variant):
+        if variant not in ("standard", "stats", "affine", "both"):
+            raise ValueError(f"Unknown BN control: {variant}")
+        self.variant = variant
+        self.freeze_stats = variant in ("stats", "both")
+        self.freeze_affine = variant in ("affine", "both")
+        self.layers = {k: m for k, m in model.named_modules() if isinstance(m, torch.nn.BatchNorm2d)}
+        if not self.layers or not all(m.affine and m.track_running_stats for m in self.layers.values()):
+            raise ValueError("Expected affine BN with running statistics")
+        self.initial = {k: copy.deepcopy(m.state_dict()) for k, m in self.layers.items()}
+        for m in self.layers.values():
+            m.requires_grad_(not self.freeze_affine)
+
+    def train(self, model):
+        model.train()
+        if self.freeze_stats:
+            for m in self.layers.values():
+                m.eval()
+
+    def audit(self, steps):
+        expected = 0 if self.freeze_stats else steps
+        checks = {}
+        for name, m in self.layers.items():
+            old = self.initial[name]
+            delta = {k: (v - old[k]).abs().max().item() for k, v in m.state_dict().items()}
+            if (m.num_batches_tracked.item() != old["num_batches_tracked"].item() + expected
+                    or (self.freeze_stats and (delta["running_mean"] or delta["running_var"]))
+                    or (self.freeze_affine and (delta["weight"] or delta["bias"]))
+                    or not all(map(math.isfinite, delta.values()))):
+                raise ValueError(f"BN control violated at {name}: {delta}")
+            checks[name] = delta
+        return dict(variant=self.variant, freeze_stats=self.freeze_stats,
+                    freeze_affine=self.freeze_affine, expected_bn_updates=expected,
+                    layers=len(checks), max_abs_delta=checks)
+
+
 def run(cfg, root, arm, split, *, smoke=False, verify=False):
+    cfg = copy.deepcopy(cfg)
     torch.manual_seed(cfg["seed"])
     model, pairing = source(cfg, arm, verify_all=verify)
+    variant = cfg.get("variant", "standard")
+    intervention = BatchNormControl(model, variant)
+    paired = variant == "standard" and cfg.get("old_recalibrate", False)
+    if paired:
+        source_model = copy.deepcopy(model)
     root.mkdir(parents=True, exist_ok=False)
     steps, batch = (2 if smoke else cfg["steps"]), cfg["batch"]
     print(f"Loading {arm} {split} source and OOD splits", flush=True)
@@ -89,6 +140,7 @@ def run(cfg, root, arm, split, *, smoke=False, verify=False):
     digest = hashlib.sha256(order.numpy().tobytes()).hexdigest()
     order = order.cuda()
     launch = dict(run=root.name, source=cfg["sources"][arm], arm=arm, split=split,
+                  variant=variant, source_seed=cfg.get("source_seed", 0),
                   job=os.environ["SLURM_JOB_ID"], host=socket.gethostname(), smoke=smoke,
                   git=os.getenv("IBI_GIT"), code=os.getenv("IBI_CODE"), torch=str(torch.__version__),
                   config_sha256=os.getenv("IBI_CONFIG_SHA"), draw_sha256=digest, steps=steps,
@@ -126,7 +178,7 @@ def run(cfg, root, arm, split, *, smoke=False, verify=False):
     if state_hash(model) != start_hash:
         raise ValueError("Calibration or evaluation modified source state")
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], weight_decay=cfg["weight_decay"])
-    model.train()
+    intervention.train(model)
     start = time.monotonic()
     acc = torch.zeros((), device="cuda")
     count = 0
@@ -166,11 +218,15 @@ def run(cfg, root, arm, split, *, smoke=False, verify=False):
                 atomic(root / "checkpoint_index.json", dict(run=root.name, completed=step == steps,
                        best_step=best["step"], records=list(records.values()),
                        pending=["paired_transfer_review", "timing_and_replication"]))
-                model.train()
+                intervention.train(model)
             if checkpoint or count == 0:
                 start = time.monotonic()
     if state_hash(model) == start_hash:
         raise ValueError("Model did not change")
+    audit = intervention.audit(steps)
+    atomic(root / "bn_audit.json", audit)
+    print("BN verified", variant, audit["layers"], "layers", audit["expected_bn_updates"],
+          "updates", flush=True)
     if smoke:
         check = torch.load(current, map_location="cpu", weights_only=True)
         if check["step"] != steps or not check["optimizer"]["state"]:
@@ -178,6 +234,27 @@ def run(cfg, root, arm, split, *, smoke=False, verify=False):
         model.load_state_dict(check["model"], strict=True)
         if abs(val_loss(model, visible) - history[-1]["val_visible_mse"]) > 1e-6:
             raise ValueError("Reload changed visible validation")
+    if cfg.get("old_recalibrate", False):
+        metadata = dict(run=root.name, arm=arm, split=split, variant=variant, step=steps,
+                        source_seed=cfg.get("source_seed", 0), eval_job=launch["job"],
+                        code=launch["git"], checkpoint_sha256=records["current"]["sha256"])
+
+        def score(m):
+            return evaluate(m, steps)
+
+        old = recover(model, old_pool(root, smoke=smoke), history[-1], score, **metadata)
+        atomic(root / "old_calibration.json", old)
+        if paired:
+            # Match audit_transfer_bn: same initial source buffers and OOD minibatch tail.
+            from .audit_transfer_bn import copy_stats
+            end = copy.deepcopy(model)
+            copy_stats(source_model, end)
+            tail = order[-256:]
+            terminal = dict(**metadata, first_batch=steps-len(tail)+1, last_batch=steps,
+                            draw_sha256=digest, momentum=.1, bn_layers=audit["layers"],
+                            source_recalibrated=evaluate(calibrated_copy(source_model, train, tail), 0),
+                            final_recalibrated=score(calibrated_copy(end, train, tail)))
+            atomic(root / "terminal_calibration.json", terminal)
     atomic(root / "complete.json", dict(run=root.name, step=steps, baseline=baseline, bn_only=bn_only,
            final=history[-1], best=best, n_eval=len(history), checkpoint_status="HOLD"))
     print(f"Completed {arm} {split} steps={steps}", flush=True)
