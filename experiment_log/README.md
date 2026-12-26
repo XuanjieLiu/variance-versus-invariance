@@ -14,9 +14,18 @@ experiments; `ACTIVE_RUNS.md` and `ARCHIVE.md` own run lifecycle state.
 ## Current IBI direction
 
 [IBI-R18-NEXT-S1](SETTINGS.md#ibi-r18-next-s1--paired-replication-and-bn-interventions)
-submitted 42 jobs (424558–424599) on 2026-12-25. Six paired sources,
-18 standard descendants and 18 seed-0 BN interventions are in the
-[active ledger](ACTIVE_RUNS.md). Reuse the previous standard endpoints.
+submitted 42 jobs (424558–424599) on 2026-12-25. As of 2026-12-26 07:03
+Dubai, [10 finished](ARCHIVE.md) and [32 remain](ACTIVE_RUNS.md). Seed 2
+sources are training. Eighteen jobs await slots and twelve await sources.
+[Interim review](../../v5/experiment_records/ibi_r18_next_review_20261226.json).
+
+The seed-1 source pair scored 99.56% vs 25.61% on source validation swaps
+(Factorized vs Entangled). Its OOD transfers are queued. With seed 0 and
+checker, freezing both BN statistics and affine parameters gave held swap
+joint accuracy of 70.62% vs 28.73%, compared with 63.98% vs 26.67% under
+standard training. Fixed source statistics also change training normalization.
+Reverse has only the fixed-statistics pair so far. All checkpoints remain on HOLD.
+
 [Pilot recovery and gallery](../../v5/research/directions/RQ6_INDUCTIVE_BIAS_PERSISTENCE.md#old-domain-recalibration-and-swap-examples)
 cover GPU diagnostics 424549 and 424550. No source or endpoint was replaced.
 
