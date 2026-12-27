@@ -14,17 +14,18 @@ experiments; `ACTIVE_RUNS.md` and `ARCHIVE.md` own run lifecycle state.
 ## Current IBI direction
 
 [IBI-R18-NEXT-S1](SETTINGS.md#ibi-r18-next-s1--paired-replication-and-bn-interventions)
-submitted 42 jobs (424558–424599) on 2026-12-25. As of 2026-12-26 07:03
-Dubai, [10 finished](ARCHIVE.md) and [32 remain](ACTIVE_RUNS.md). Seed 2
-sources are training. Eighteen jobs await slots and twelve await sources.
-[Interim review](../../v5/experiment_records/ibi_r18_next_review_20261226.json).
+completed [all 42 jobs](ARCHIVE.md) (424558–424599) by 2026-12-27 07:07
+Dubai. The six sources, 18 standard transfers and 18 BN controls retain
+all checkpoints on HOLD. See [paired results](../../v5/experiment_records/ibi_r18_next_results_20261227.json)
+and the [decision](../../v5/research/directions/RQ6_INDUCTIVE_BIAS_PERSISTENCE.md#december-27-final-results).
 
-The seed-1 source pair scored 99.56% vs 25.61% on source validation swaps
-(Factorized vs Entangled). Its OOD transfers are queued. With seed 0 and
-checker, freezing both BN statistics and affine parameters gave held swap
-joint accuracy of 70.62% vs 28.73%, compared with 63.98% vs 26.67% under
-standard training. Fixed source statistics also change training normalization.
-Reverse has only the fixed-statistics pair so far. All checkpoints remain on HOLD.
+After matching terminal BN calibration, Factorized minus Entangled held
+swap gains averaged +38.97, +4.85 and +1.81 percentage points for seeds
+1–3. The balanced-mask mean was +17.06 points, meeting the registered
+criterion alongside the three positive paired means. Seed 1 dominates
+the +15.21-point overall mean. Seed 3 on balanced reversed by 0.28 points.
+With both BN terms frozen in seed 0, raw swap endpoints averaged 71.77%
+vs 29.36% across masks. Fixed statistics also change training normalization.
 
 [Pilot recovery and gallery](../../v5/research/directions/RQ6_INDUCTIVE_BIAS_PERSISTENCE.md#old-domain-recalibration-and-swap-examples)
 cover GPU diagnostics 424549 and 424550. No source or endpoint was replaced.
