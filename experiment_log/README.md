@@ -13,6 +13,12 @@ experiments; `ACTIVE_RUNS.md` and `ARCHIVE.md` own run lifecycle state.
 
 ## Current IBI direction
 
+[IBI-R18-AGE-S1](SETTINGS.md#ibi-r18-age-s1--bidirectional-time-course)
+tests new colors and new characters at eight pretrained ages. See
+[the active ledger](ACTIVE_RUNS.md) for individual transfers grouped by
+Slurm allocation. Each direction uses a fixed source probe of the familiar
+factor and a separate held composition test.
+
 [IBI-R18-NEXT-S1](SETTINGS.md#ibi-r18-next-s1--paired-replication-and-bn-interventions)
 completed [all 42 jobs](ARCHIVE.md) (424558–424599) by 2026-12-27 07:07
 Dubai. The six sources, 18 standard transfers and 18 BN controls retain

@@ -1502,3 +1502,67 @@ checks and retention, with the following changes.
   Then scripts/submit_r18_next.sh --check and --submit. Each run uses the
   repository submit_slurm.sh, one GPU, four CPUs, 32 GiB, 24h source or 8h
   transfer. Check slurm_logs/IBI-R18-NEXT-S1 receipts and queue before retrying.
+
+## IBI-R18-AGE-S1 — Bidirectional time course
+
+Registered 2026-12-29 Dubai, RQ6 IBI-T1. Does a preference for composing
+held-out factors appear at the same source age as source composition?
+The existing 100-epoch COLOR endpoints and source curves are known.
+Treat this longitudinal analysis as exploratory, with seed 0 excluded.
+
+- Use three paired seeds 1–3, Factorized F and Entangled E. Each 2,500
+  source updates constitute one epoch. Use steps 0, 250, 1250, 2500, 12500,
+  50000, 125000 and 250000. Check 48 SHA-256 pins in configs/hex/resnet18/ages.yaml
+  and all three paired initialization and permutation histories. The two
+  step-zero networks have identical headless state per seed. Share one
+  random baseline R per seed, direction and mask. Reuse the 18 accepted
+  COLOR 250000 STANDARD runs in NEXT-S1 unchanged. No earlier OOD weights
+  or optimizer state initialize any new adaptation.
+- COLOR uses the same 16 existing characters and eight novel colors as FT-S1.
+  CHAR uses HexDigitsV2NewContent, uppercase A–F in the eight original S_LIST
+  colors. In both directions expose half of the cells with checker, reverse
+  and a connected balanced mask fixed in code. Both parity masks are
+  disconnected. For each cell train on 256 independent-split crops when
+  visible. Evaluate 256 test images per held cell, using 64 validation
+  images per cell for output templates only. Visible validation MSE alone
+  selects best. Both train and held counts are 16,384 for COLOR and 6,144
+  for CHAR. A fixed draw budget gives different reuse counts across
+  directions. Do not pool directions or interpret absolute direction
+  differences as causal.
+- Same transfer_s0.yaml across ages. Remove heads. Train encoder and decoder
+  with fresh AdamW, LR 1e-4, decay .01, seed 0, 10,000 updates of 510 IID
+  visible draws with replacement, single-image RGB MSE only. No labels in
+  the loss, swaps, pages, replay or held examples in optimization.
+- Primary recognition readout is held_probe. On old validation images
+  fit one ridge readout per source for the familiar factor, character (16)
+  under COLOR and color (8) under CHAR. Freeze it through FT. Record full
+  and branch scores, old retention, visible fit, held self and both swap
+  factors plus wrong donors. Use visible test donors only. For each held
+  cell, cover all 32 donor pairs 8 times or all 12 pairs 21–22 times.
+  Check template accuracy on real inputs. A saturated probe is inconclusive
+  about learning. Do not equate it to swap control.
+- Timing analysis uses fixed 10k minus zero, with source and endpoint
+  copies recalibrated from the original source BN buffers on the same last
+  256 visible batches. Report raw 46-point traces, 100-batch BN-only and
+  old-domain recovery on clones. Average the three masks per seed first.
+  Plot recognition and swap joint gains separately alongside source swap,
+  own starting scores, random baseline, held self, visible fit and old cost.
+- For each direction report all paired F minus E gain contrasts. Flag
+  a sustained directional difference only at two consecutive positive
+  source ages with all three paired differences positive at each age,
+  positive balanced-mask average and positive F mean gain at both ages.
+  Report the interval from the preceding sampled age to the first age of
+  that pair. Report left censoring if already present at first positive
+  age and no sustained detection if absent. Show reversals, nonpositive
+  controls and individual seed trajectories. Contrast separately against
+  R. No timing claim from an isolated peak, weak fits or ceiling effects.
+  This is a descriptive between-arm criterion, not a causal onset estimator.
+- 45 Slurm bundles × 3 or 6 independent transfers = 252 new runs. Each
+  bundle starts CHAR balanced, followed where applicable by COLOR balanced,
+  then checker and reverse. Use scripts/submit_r18_age.sh --check and
+  --submit via scripts/submit_slurm.sh after srun GPU preflight. Receipts
+  in slurm_logs/IBI-R18-AGE-S1. One GPU, four CPUs, 32 GiB, 8 h per bundle.
+  Every child has a dedicated logs/20261229__IBI-R18-AGE-* directory. Retain
+  current and best visible MSE per child, all on HOLD. Never overwrite or
+  prune parents. Review with scripts/review_r18_age.py on a workstation or
+  Slurm worker. Audit individual child markers even on parent success.
