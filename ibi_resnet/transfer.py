@@ -29,7 +29,7 @@ def source(cfg, arm, verify_all=False):
     ages = launch["snapshots"]
     if (not index["completed"] or any(x["run"] != root.name for x in (index, launch, done))
             or launch["arm"] != arm or launch["seed"] != cfg.get("source_seed", 0) or launch["smoke"]
-            or done["step"] != cfg["age"] or done["final"] != history[-1]
+            or done["step"] != 250000 or done["final"] != history[-1] or cfg["age"] not in ages
             or len(ages) != 38 or len(orders) != 100
             or [r["step"] for r in history] != sorted(set(ages + list(range(2500, 250001, 2500))))
             or any(not math.isfinite(v) for r in history for v in r.values())
@@ -51,8 +51,9 @@ def source(cfg, arm, verify_all=False):
                 raise ValueError(f"Corrupt checkpoint {p}")
         print(f"verified {arm}: {len(ages)} snapshots + recovery", flush=True)
     cp = torch.load(path, map_location="cpu", weights_only=True)
+    snapshot_row, = [r for r in history if r["step"] == cfg["age"]]
     if (cp["run"] != root.name or cp["step"] != cfg["age"] or cp["config"]["arm"] != arm
-            or cp["config"]["seed"] != launch["seed"] or cp["validation"] != history[-1]):
+            or cp["config"]["seed"] != launch["seed"] or cp["validation"] != snapshot_row):
         raise ValueError(f"Wrong source metadata {path}")
     model = ResNetAE()
     model.load_state_dict(cp["model"], strict=True)
@@ -126,13 +127,20 @@ def run(cfg, root, arm, split, *, smoke=False, verify=False):
     root.mkdir(parents=True, exist_ok=False)
     steps, batch = (2 if smoke else cfg["steps"]), cfg["batch"]
     print(f"Loading {arm} {split} source and OOD splits", flush=True)
-    data = load_transfer(split)
-    if (len(data["train"]), len(data["visible_val"])) != (16384, 4096):
+    direction = cfg.get("direction", "color")
+    if direction == "char":
+        from .age_data import load_newchar
+        data, cells, target = load_newchar(split), 24, "color"
+    elif direction == "color":
+        data, cells, target = load_transfer(split), 64, "character"
+    else:
+        raise ValueError(f"Unknown shift {direction}")
+    if (len(data["train"]), len(data["visible_val"])) != (256*cells, 64*cells):
         raise ValueError("Invalid visible support")
     atomic(root / "data_manifest.json", data.pop("manifest"))
     train, visible = images(data.pop("train")), images(data.pop("visible_val"))
     sets = [tuple(map(images, data[k])) for k in ("old_fit", "old_score", "new_fit", "new_score")]
-    if [len(t[0]) for t in sets] != [4096, 4096, 8192, 32768]:
+    if [len(t[0]) for t in sets] != [4096, 4096, 128*cells, 512*cells]:
         raise ValueError("Unbalanced evaluation data")
     mask = data["mask"]
     del data
@@ -140,6 +148,7 @@ def run(cfg, root, arm, split, *, smoke=False, verify=False):
     digest = hashlib.sha256(order.numpy().tobytes()).hexdigest()
     order = order.cuda()
     launch = dict(run=root.name, source=cfg["sources"][arm], arm=arm, split=split,
+                  source_step=cfg["age"], direction=direction, probe_target=target,
                   variant=variant, source_seed=cfg.get("source_seed", 0),
                   job=os.environ["SLURM_JOB_ID"], host=socket.gethostname(), smoke=smoke,
                   git=os.getenv("IBI_GIT"), code=os.getenv("IBI_CODE"), torch=str(torch.__version__),
@@ -150,6 +159,8 @@ def run(cfg, root, arm, split, *, smoke=False, verify=False):
     start_hash = state_hash(model)
     model.eval()
     ev = Evaluator(model, *sets, mask)
+    if ev.probe_target != target:
+        raise ValueError("Probe and OOD direction disagree")
     atomic(root / "probes.pt", ev.probes, binary=True)
     history = []
     best = None
@@ -164,6 +175,8 @@ def run(cfg, root, arm, split, *, smoke=False, verify=False):
 
     # Keep the source BN state intact. Only the clone sees calibration batches.
     baseline = evaluate(model, 0)
+    if min(baseline[g + "_real_joint"] for g in ("old", "held", "visible")) < .99:
+        raise ValueError("Real-image template control failed")
     history.append(baseline)
     atomic(root / "metrics.json", history)
     print("baseline", json.dumps(baseline), flush=True)
