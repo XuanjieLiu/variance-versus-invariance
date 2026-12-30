@@ -14,10 +14,12 @@ experiments; `ACTIVE_RUNS.md` and `ARCHIVE.md` own run lifecycle state.
 ## Current IBI direction
 
 [IBI-R18-AGE-S1](SETTINGS.md#ibi-r18-age-s1--bidirectional-time-course)
-tests new colors and new characters at eight pretrained ages. See
-[the active ledger](ACTIVE_RUNS.md) for individual transfers grouped by
-Slurm allocation. Each direction uses a fixed source probe of the familiar
-factor and a separate held composition test.
+tests new colors and new characters at eight source ages. On Dec 30 at
+21:10 Dubai, 28 of 45 jobs finished and 154 of 252 new transfers passed
+review. Both shifts already show a swap gain advantage at 250 updates and
+again at 1,250. Neither fixed probe shows the same sustained advantage.
+See the [interim results](../../v5/research/directions/RQ6_INDUCTIVE_BIAS_PERSISTENCE.md#december-30-interim-results),
+[remaining transfers](ACTIVE_RUNS.md) and [accepted transfers](ARCHIVE.md).
 
 [IBI-R18-NEXT-S1](SETTINGS.md#ibi-r18-next-s1--paired-replication-and-bn-interventions)
 completed [all 42 jobs](ARCHIVE.md) (424558–424599) by 2026-12-27 07:07

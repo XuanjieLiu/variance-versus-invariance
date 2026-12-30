@@ -149,6 +149,40 @@ def aggregate(runs):
     return result
 
 
+def timing(runs, summaries):
+    """Apply the registered directional screen on the complete age grid only.
+
+    A numerical pass still needs manual checks for ceiling, fit and retention.
+    Missing ages break adjacency and can hide an earlier qualifying pair.
+    """
+    results = []
+    for direction in PROBE:
+        full = {r["epoch"]: r for r in summaries
+                if r["direction"] == direction and "mean" in r}
+        for metric in ("held_swap_joint", "held_probe"):
+            points, pairs = [], []
+            for step in STEPS[1:]:
+                age = step / 2500
+                row = full.get(age)
+                point = {"epoch": age, "passes": None}
+                if row is not None:
+                    gains = [row["mean"][a]["matched"][metric][2] for a in "FE"]
+                    contrasts = [row["gain_difference"][s]["matched"][metric] for s in (1, 2, 3)]
+                    balanced = mean(
+                        runs[direction, step, s, "F", "balanced"]["scores"]["matched"][metric][2]
+                        - runs[direction, step, s, "E", "balanced"]["scores"]["matched"][metric][2]
+                        for s in (1, 2, 3))
+                    point.update(gains_FE=gains, paired=contrasts, mean=mean(contrasts),
+                                 balanced=balanced, passes=min(*contrasts, balanced, gains[0]) > 0)
+                if points and points[-1]["passes"] and point["passes"]:
+                    pairs.append([points[-1]["epoch"], age])
+                points.append(point)
+            results.append(dict(direction=direction, metric=metric, ages=points,
+                                qualifying_pairs=pairs, left_censored=points[0]["passes"] is True
+                                and points[1]["passes"] is True))
+    return results
+
+
 def review(root):
     runs, missing, unfinished, errors = {}, [], {}, {}
     checks = defaultdict(lambda: defaultdict(list))
@@ -173,10 +207,11 @@ def review(root):
                 for key in keys:
                     if key in runs:
                         errors[runs.pop(key)["run"]] = f"Inconsistent {kind}"
+    summaries = aggregate(runs)
     return dict(expected=270, valid=len(runs), missing=missing, unfinished=unfinished, invalid=errors,
                 probe_target=PROBE, units="Fractions or MSE. [start, end, change]. F minus E gains. "
                 "Recovery compares the native endpoint to the old-domain BN clone. Shared random R at epoch 0.",
-                runs=list(runs.values()), summaries=aggregate(runs))
+                runs=list(runs.values()), summaries=summaries, timing=timing(runs, summaries))
 
 
 def main():
