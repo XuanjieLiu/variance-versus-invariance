@@ -1,7 +1,10 @@
-"""Audit IBI-R18-AGE-S1 logs (JSON and JSONL only) on a workstation or Slurm worker.
+"""Audit IBI-R18-AGE-S1 and optional IBI-R18-EARLY-S1 logs locally or on a Slurm worker.
 
     python scripts/review_r18_age.py --root logs --output /tmp/age.json
+    python scripts/review_r18_age.py --include-early --root logs --output /tmp/dense.json
 
+The default reproduces the original 270-cell audit. The dense grid adds 180
+transfers and replaces only the 30 failed/unstarted T125000 cells with retries.
 Missing/unfinished runs are listed. Invalid completed runs fail the audit. Never pool
 the two directions, count masks as seeds, or duplicate the random initialization.
 """
@@ -15,6 +18,7 @@ from statistics import mean
 
 
 STEPS = (0, 250, 1250, 2500, 12500, 50000, 125000, 250000)
+EARLY_STEPS = (1, 10, 25, 50, 100)
 MASKS = ("balanced", "checker", "reverse")
 ARMS = {"R": "factorized", "F": "factorized", "E": "entangled"}
 PROBE = {"COLOR": "character", "CHAR": "color"}
@@ -27,16 +31,25 @@ METRICS = (
 )
 
 
-def expected():
+def grid(include_early):
+    return (0, *EARLY_STEPS, *STEPS[1:]) if include_early else STEPS
+
+
+def expected(include_early=False):
     for direction in PROBE:
-        for step in STEPS:
+        for step in grid(include_early):
             for seed in (1, 2, 3):
                 for arm in ("FE" if step else "R"):
                     for mask in MASKS:
                         if direction == "COLOR" and step == 250000:
                             name = f"20261225__IBI-R18-FT-{ARMS[arm].upper()}-{mask.upper()}-STANDARD-S{seed}"
                         else:
-                            name = f"20261229__IBI-R18-AGE-{arm}-T{step}-S{seed}-{direction}-{mask.upper()}"
+                            prefix = "20261229__IBI-R18-AGE"
+                            if step in EARLY_STEPS:
+                                prefix = "20261231__IBI-R18-EARLY"
+                            elif include_early and step == 125000 and (arm, seed) != ("F", 1):
+                                prefix = "20261231__IBI-R18-RETRY"
+                            name = f"{prefix}-{arm}-T{step}-S{seed}-{direction}-{mask.upper()}"
                         yield name, (direction, step, seed, arm, mask)
 
 
@@ -62,7 +75,10 @@ def audit(path, direction, step, seed, arm, mask):
     cal, old = get("terminal_calibration"), get("old_calibration")
     source = launch["source"]
     check(all(x["run"] == path.name for x in (launch, done, index, cal, old)), "run identity")
-    if path.name.startswith("20261229__"):
+    if path.name.startswith("20261231__"):
+        setting = "IBI-R18-EARLY-S1" if step in EARLY_STEPS else "IBI-R18-AGE-S1"
+        check(cfg["setting"] == setting, "wrong transfer setting")
+    if path.name.startswith(("20261229__", "20261231__")):
         check(launch["direction"] == cfg["direction"] == direction.lower()
               and launch["probe_target"] == PROBE[direction] and launch["source_step"] == step,
               "probe target or source step")
@@ -123,10 +139,10 @@ def average(rows):
             for mode in rows[0]}
 
 
-def aggregate(runs):
+def aggregate(runs, steps=STEPS):
     result = []
     for direction in PROBE:
-        for step in STEPS:
+        for step in steps:
             arms = "FE" if step else "R"
             paired = {}
             for seed in (1, 2, 3):
@@ -149,7 +165,7 @@ def aggregate(runs):
     return result
 
 
-def timing(runs, summaries):
+def timing(runs, summaries, steps=STEPS):
     """Apply the registered directional screen on the complete age grid only.
 
     A numerical pass still needs manual checks for ceiling, fit and retention.
@@ -161,7 +177,7 @@ def timing(runs, summaries):
                 if r["direction"] == direction and "mean" in r}
         for metric in ("held_swap_joint", "held_probe"):
             points, pairs = [], []
-            for step in STEPS[1:]:
+            for step in steps[1:]:
                 age = step / 2500
                 row = full.get(age)
                 point = {"epoch": age, "passes": None}
@@ -183,10 +199,15 @@ def timing(runs, summaries):
     return results
 
 
-def review(root):
+def review(root, include_early=False):
+    steps = grid(include_early)
+    plan = list(expected(include_early))
+    n_expected = 450 if include_early else 270
+    check(len(plan) == len({name for name, _ in plan}) == len({key for _, key in plan}) == n_expected,
+          "incomplete or duplicate transfer plan")
     runs, missing, unfinished, errors = {}, [], {}, {}
     checks = defaultdict(lambda: defaultdict(list))
-    for name, key in expected():
+    for name, key in plan:
         path = root / name
         try:
             if not path.exists():
@@ -207,11 +228,11 @@ def review(root):
                 for key in keys:
                     if key in runs:
                         errors[runs.pop(key)["run"]] = f"Inconsistent {kind}"
-    summaries = aggregate(runs)
-    return dict(expected=270, valid=len(runs), missing=missing, unfinished=unfinished, invalid=errors,
+    summaries = aggregate(runs, steps)
+    return dict(expected=n_expected, valid=len(runs), missing=missing, unfinished=unfinished, invalid=errors,
                 probe_target=PROBE, units="Fractions or MSE. [start, end, change]. F minus E gains. "
                 "Recovery compares the native endpoint to the old-domain BN clone. Shared random R at epoch 0.",
-                runs=list(runs.values()), summaries=summaries, timing=timing(runs, summaries))
+                runs=list(runs.values()), summaries=summaries, timing=timing(runs, summaries, steps))
 
 
 def main():
@@ -220,10 +241,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--include-early", action="store_true",
+                        help="Add source steps 1/10/25/50/100 and substitute five T125000 retry bundles")
     args = parser.parse_args()
     if not args.root.is_dir():
         parser.error("Missing logs directory")
-    report = review(args.root)
+    report = review(args.root, args.include_early)
     args.output.write_text(json.dumps(report, allow_nan=False, indent=2) + "\n")
     print("Valid", report["valid"], "missing", len(report["missing"]),
           "unfinished", len(report["unfinished"]), "invalid", len(report["invalid"]))

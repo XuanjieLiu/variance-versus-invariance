@@ -1566,3 +1566,46 @@ Treat this longitudinal analysis as exploratory, with seed 0 excluded.
   current and best visible MSE per child, all on HOLD. Never overwrite or
   prune parents. Review with scripts/review_r18_age.py on a workstation or
   Slurm worker. Audit individual child markers even on parent success.
+
+## IBI-R18-EARLY-S1 — Early source snapshots
+
+Registered 2026-12-31 Dubai, V5 RQ6 / IBI-T1. The original grid first
+sampled trained weights at 250 updates. Both shifts already passed the
+swap criterion at 250 and 1,250. This exploratory follow-up asks how
+early the difference can be detected, separately for recognition and
+controlled swaps, before and during the rise in source composition.
+
+- Insert source steps 1, 10, 25, 50 and 100 before step 250 on the
+  [AGE-S1 grid](#ibi-r18-age-s1--bidirectional-time-course). These correspond
+  to 512, 5,120, 12,800, 25,600 and 51,200 training crops at batch 512.
+  Use the same six paired F/E trajectories (seeds 1–3), the same 18 shared
+  step-zero controls and all existing later endpoints. Pin the 30 new
+  source snapshots in `configs/hex/resnet18/early.yaml`.
+- All AGE-S1 transfer and evaluation conditions apply. Each parent runs
+  CHAR and COLOR independently on balanced, checker and reverse masks.
+  Discard heads, reset AdamW for each transfer and train on visible RGB
+  reconstruction alone for 10,000 steps at batch 510. Compare held
+  character recognition under COLOR and held color recognition under CHAR.
+  Report held swap joint separately for each direction. Compare matched
+  BN gains from step zero to 10k, with raw traces and retention as controls.
+  Keep current and best visible-validation MSE checkpoints on HOLD.
+- Apply the original gate to adjacent points in the expanded grid. Each
+  point requires three positive F minus E per-seed gain contrasts averaged
+  across masks, positive balanced contrast and positive mean F gain. Require
+  two consecutive qualifying nonzero ages, with no missing ages between
+  them. If the first pair begins at step 1, the lower boundary is unresolved.
+  Report the preceding sampled step and the first qualifying step otherwise.
+  Test the 100/250 pair as well. A positive contrast alone cannot date
+  formation if F loses accuracy, readouts saturate or reconstruction fails.
+- Run `ibi_resnet.early_batch --smoke` via srun, then
+  `scripts/submit_r18_early.sh --check` and `--submit` via the standard
+  Slurm wrapper. Allocate one GPU, 32 GiB RAM, four CPUs and 8 h per bundle.
+  Use `slurm_logs/IBI-R18-EARLY-S1/` for receipts. The 30 EARLY bundles
+  write 180 separate `logs/20261231__IBI-R18-EARLY-*` directories.
+- Five additional bundles replace only the missing AGE-S1 step-125000
+  endpoints from 448017–448021. Keep the original AGE-S1 setting, pins,
+  hyperparameters and metrics. Use fresh `logs/20261231__IBI-R18-RETRY-*`
+  names. Preserve the successful F seed 1 job 448016 and all failed logs.
+  Exclude ws-l3-013 for this submission after five CUDA memory failures.
+  Count replacements only once in the original grid. Review each child
+  independently of its parent exit status.
